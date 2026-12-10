@@ -46,7 +46,11 @@ def main():
     print("\n== RESULT", json.dumps({"phase": st.get("phase"), "root_cause": (st.get("root_cause") or {}).get("id"),
                                      "resolved": st.get("resolved"), "replans": len(st.get("replans", [])),
                                      "hitl": st.get("hitl_count"), "steps": st.get("steps"),
-                                     "actions": [x["key"] for x in st.get("actions", [])]}))
+                                     "actions": [x["key"] for x in st.get("actions", [])],
+                                     "llm_calls": sum(1 for e in st.get("trace", []) if e["type"] == "llm"),
+                                     "llm_fallbacks": sum(1 for e in st.get("trace", []) if e["type"] == "llm"
+                                                          and e.get("llm") in ("error", "unparseable")),
+                                     "critic": (st.get("critic") or {}).get("verdict")}))
 
 
 if __name__ == "__main__":
