@@ -88,3 +88,7 @@ real-model numbers are a meaningful comparison.
   appear as clearly labelled "related public incidents" context (with the original source URL) above a similarity floor, and never drive an action.
   All credit for the collection belongs to Dan Luu and the repository's contributors; the original articles belong to their authors.
   Re-fetch with `python scripts/fetch_public_postmortems.py --rebuild-index`.
+* Built with [LangGraph](https://github.com/langchain-ai/langgraph), [LangChain](https://github.com/langchain-ai/langchain), [Chroma](https://github.com/chroma-core/chroma)
+  (default ONNX embeddings), [rank_bm25](https://github.com/dorianbrown/rank_bm25), [FastAPI](https://fastapi.tiangolo.com/),
+  [Streamlit](https://streamlit.io/), [python-docx](https://github.com/python-openxml/python-docx) and Groq-hosted models.
+* The agent docs are in [docs/agents.md](docs/agents.md); an 8-minute walkthrough is in [docs/demo_script.md](docs/demo_script.md).
