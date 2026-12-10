@@ -174,3 +174,64 @@ def test_invalid_modification_is_not_executed():
     assert not any(a["action"] == "rm_rf" for a in st["actions"])
     assert any(r["reason"] == "approval_rejected" and "invalid modification" in r["detail"] for r in st["replans"])
     assert st["resolved"]  # recovers with the next cited option
+
+
+# ---------------------------------------------------------------------------------------------- Critic
+HALLUCINATION = ("Approximately 12,000 customers were affected for 47 minutes. The team also restarted orders-db and rolled back "
+                 "checkout v2.15.1 as described in [pm-2025-03-db-pool-restart].")
+
+
+def patch_postmortem_llm(monkeypatch, first, after_revision):
+    from app import llm as llm_mod
+    from app.agents import prompts
+    calls = []
+
+    def fake(system, prompt, fallback):
+        if system == prompts.SCRIBE_PM:
+            revised = "UNSUPPORTED" in prompt
+            calls.append("revised" if revised else "first")
+            out = after_revision if revised else first
+            return (fallback if out is None else out), {"llm": "fake"}
+        return fallback, {"llm": "fake"}
+
+    monkeypatch.setattr(llm_mod, "complete", fake)
+    return calls
+
+
+def critic_tasks(st):
+    return [t for t in st["tasks"] if t["agent"] == "critic"], [t for t in st["tasks"] if t["kind"] == "postmortem"]
+
+
+def test_critic_approves_a_supported_postmortem():
+    st = IncidentSession("bad_deploy").run(approve_all)
+    assert st["critic"]["verdict"] == "approved" and st["critic"]["claims_checked"] > 0 and not st["critic"]["unsupported"]
+    crit, pms = critic_tasks(st)
+    assert len(crit) == 1 and len(pms) == 1
+    assert any(e["agent"] == "critic" and "CRITIC pass 1: verdict=approved" in e["summary"] for e in st["trace"])
+    assert not any(r["reason"] == "critic_revision" for r in st["replans"])
+
+
+def test_critic_sends_unsupported_claims_back_once_and_accepts_the_fix(monkeypatch):
+    calls = patch_postmortem_llm(monkeypatch, first=HALLUCINATION, after_revision=None)  # None -> supported fallback text
+    st = IncidentSession("bad_deploy").run(approve_all)
+    assert calls == ["first", "revised"]
+    assert [h["verdict"] for h in st["critic"]["history"]] == ["revise", "approved_after_revision"]
+    kinds = {u["type"] for u in st["critic"]["history"][0]["unsupported"]}
+    assert {"number", "version", "action", "identifier", "citation"} <= kinds
+    assert "12,000" not in st["postmortem"] and "v2.15.1" not in st["postmortem"]
+    assert any(r["reason"] == "critic_revision" for r in st["replans"])
+    crit, pms = critic_tasks(st)
+    assert len(crit) == 2 and len(pms) == 2
+    assert any("Critic sent unsupported claims back" in e["summary"] for e in st["trace"] if e["agent"] == "scribe")
+    assert any("verdict=revise" in e["summary"] for e in st["trace"] if e["agent"] == "critic")
+
+
+def test_critic_revision_happens_only_once_then_flags(monkeypatch):
+    calls = patch_postmortem_llm(monkeypatch, first=HALLUCINATION, after_revision=HALLUCINATION)
+    st = IncidentSession("bad_deploy").run(approve_all)
+    assert calls == ["first", "revised"]  # exactly one revision, never a loop
+    assert st["critic"]["verdict"] == "flagged" and st["critic"]["unsupported"]
+    crit, pms = critic_tasks(st)
+    assert len(crit) == 2 and len(pms) == 2
+    assert "Critic: unverified claims remain" in st["postmortem"]
+    assert st["phase"] == "closed"

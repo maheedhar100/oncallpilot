@@ -74,10 +74,17 @@ def postmortem(state: dict, task: dict, tr: Tracer) -> dict:
     impact = f"{inc.get('service')} degraded ({a.get('summary', inc.get('symptom'))}); severity {inc.get('severity')}."
     fb = (f"On {str(a.get('started_at', ''))[:10]}, {impact} Root cause: {f['root_cause']}. "
           f"Mitigated by {f['actions'][-1] if f['actions'] else 'n/a'}. OnCallPilot tested "
-          f"{len(state.get('hypotheses', []))} hypotheses and replanned {len(state.get('replans', []))} time(s).")
-    summary, meta = llm.complete(prompts.SCRIBE_PM, str(f) + f"\nEvidence: {rc.get('evidence', [])}", fb)
+          f"{len(state.get('hypotheses', []))} hypotheses and replanned {len([r for r in state.get('replans', []) if r['reason'] != 'critic_revision'])} time(s).")
+    revise = task["args"].get("revise")
+    ask = str(f) + f"\nEvidence: {rc.get('evidence', [])}"
+    if revise:
+        ask += ("\nA reviewer found these claims UNSUPPORTED by the recorded evidence. Remove or correct them and use only "
+                "the facts above: " + "; ".join(revise))
+        tr.hitl("Critic sent unsupported claims back for one revision: " + "; ".join(revise)[:300])
+    summary, meta = llm.complete(prompts.SCRIBE_PM, ask, fb)
     tr.llm("postmortem summary", meta)
-    lessons = [f"Replan ({r['reason']}): {r['detail']}" for r in state.get("replans", [])]
+    # the Critic's own revision request is process metadata: echoing it would copy the unsupported claims back in
+    lessons = [f"Replan ({r['reason']}): {r['detail']}" for r in state.get("replans", []) if r["reason"] != "critic_revision"]
     lessons += [f"Source conflict: {c['detail']}; preferred [{c['preferred']}]" for c in state.get("conflicts", [])]
     items = [f"Prevent recurrence of: {f['root_cause']}"]
     items += [f"Update or retire stale doc [{c['rejected']}]" for c in state.get("conflicts", [])]
@@ -102,7 +109,7 @@ def postmortem(state: dict, task: dict, tr: Tracer) -> dict:
     md = r["data"]["markdown"] if r["ok"] else ""
     return {"status": "done" if r["ok"] else "failed", "data": {"markdown": md, "tickets": tickets,
                                                            "files": {"md": (r["data"] or {}).get("path"), "docx": (r["data"] or {}).get("docx_path")}}, "hitl": 0,
-            "message": f"**Scribe** — postmortem drafted ({len(md.splitlines())} lines); created {len(tickets)} follow-up "
+            "message": f"**Scribe** — postmortem {'REVISED per Critic' if revise else 'drafted'} ({len(md.splitlines())} lines); created {len(tickets)} follow-up "
                        f"ticket(s): {', '.join(t['ref'] for t in tickets) or 'none'}. See the Postmortem tab."}
 
 

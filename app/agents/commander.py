@@ -88,6 +88,7 @@ def commander_node(state: dict) -> dict:
     postmortem = state.get("postmortem", "")
     tickets = list(state.get("tickets") or [])
     proposals = list(state.get("proposals") or [])
+    critic = dict(state.get("critic") or {})
     pm_files = dict(state.get("postmortem_files") or {})
     phase = state.get("phase", "investigating")
     tr = Tracer("commander")
@@ -315,6 +316,20 @@ def commander_node(state: dict) -> dict:
             postmortem = data.get("markdown", "")
             tickets = data.get("tickets", [])
             pm_files = data.get("files", {})
+            add("critic", "review", {"pass": 2 if task["args"].get("revise") else 1}, priority=1,
+                label="Critic: check postmortem claims" + (" (pass 2)" if task["args"].get("revise") else ""))
+        elif kind == "review":
+            critic = {**data, "history": list(critic.get("history", [])) + [{"pass": data["pass"], "verdict": data["verdict"],
+                                                                              "unsupported": data["unsupported"]}]}
+            if data["verdict"] == "revise":
+                claims = [f"{u['claim']} ({u['reason']})" for u in data["unsupported"]]
+                replan("critic_revision", f"Critic found {len(claims)} unsupported claim(s) in the postmortem: "
+                                          + "; ".join(claims[:3]) + "; sending back to the Scribe once")
+                add("scribe", "postmortem", {"revise": claims}, priority=1, label="Scribe: revise postmortem per Critic")
+            elif data["verdict"] == "flagged":
+                postmortem += ("\n\n> ⚠️ **Critic: unverified claims remain after one revision** — "
+                               + "; ".join(f"{u['claim']} ({u['reason']})" for u in data["unsupported"]) + "\n")
+                tr.decision(f"CRITIC flagged {len(data['unsupported'])} claim(s) that remain unsupported after revision")
     # 4) deterministic scheduling
     for t in tasks:
         if t["status"] == "running":
@@ -338,6 +353,6 @@ def commander_node(state: dict) -> dict:
     return {"tasks": tasks, "hypotheses": hyps, "seq": seq, "replans": replans, "constraints": constraints,
             "sources": sources, "conflicts": conflicts, "remediation": rem, "actions": actions,
             "status_updates": status_updates, "incident": incident, "root_cause": root, "resolved": resolved,
-            "postmortem": postmortem, "tickets": tickets, "proposals": proposals, "postmortem_files": pm_files, "phase": phase, "next_task": nxt["id"] if nxt else None,
+            "postmortem": postmortem, "tickets": tickets, "proposals": proposals, "critic": critic, "postmortem_files": pm_files, "phase": phase, "next_task": nxt["id"] if nxt else None,
             "next_tasks": [t["id"] for t in batch], "last_results": "RESET",
             "inbox": [], "trace": tr.events, "messages": messages}

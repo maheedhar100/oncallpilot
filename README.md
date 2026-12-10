@@ -4,7 +4,8 @@ A multi-agent incident responder (LangGraph) with a Streamlit Incident Console, 
 simulated e-commerce stack with five incident scenarios and known ground truth.
 
 * **Agents:** Triage, Commander (hypothesis board + task DAG, deterministic scheduler, replans), Investigator,
-  Knowledge (flags source conflicts), Remediation (approve → execute → verify → replan), Scribe.
+  Knowledge (flags source conflicts), Remediation (approve → execute → verify → replan), Scribe, and a Critic that checks the postmortem's claims
+  against evidence and citations (one send-back, then flagged).
 * **Tools:** alerts, metrics, logs, deploys, sandboxed analysis, hybrid-RAG knowledge search, approval-gated actions and
   status updates, postmortem generation. Every call has timeouts, bounded retries and structured errors; `FAULT_INJECT` breaks tools on purpose.
 * **RAG:** Chroma default embeddings (ONNX, no torch) + BM25, fused with Reciprocal Rank Fusion; `[doc_id]` citations;

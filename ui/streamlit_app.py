@@ -253,6 +253,15 @@ with tabs[4]:
 with tabs[5]:
     for su in S.get("status_updates") or []:
         st.info(f"Posted status update: {su['message']}")
+    cr = S.get("critic")
+    if cr:
+        n_bad = len(cr.get("unsupported", []))
+        label = {"approved": "✅ Critic approved the postmortem", "approved_after_revision": "✅ Critic approved after one revision",
+                 "revise": "↩️ Critic requested a revision", "flagged": "⚠️ Critic flagged unsupported claims"}.get(cr["verdict"], cr["verdict"])
+        (st.warning if cr["verdict"] == "flagged" else st.success)(f"{label} ({cr['claims_checked']} claims checked, pass {cr['pass']})")
+        for h_ in cr.get("history", []):
+            for u_ in h_["unsupported"]:
+                st.caption(f"pass {h_['pass']}: [{u_['type']}] {u_['claim']} — {u_['reason']}")
     if S.get("tickets"):
         st.markdown("**Follow-up tickets created by the Scribe**")
         st.dataframe(pd.DataFrame([{k: t[k] for k in ("ref", "title", "priority", "owner", "status")} for t in S["tickets"]]),

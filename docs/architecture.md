@@ -16,6 +16,8 @@ flowchart TD
     K --> C
     R --> C
     S --> C
+    C -->|review postmortem| CR[Critic<br/>claims vs evidence and citations]
+    CR -->|unsupported claims, once| C
     I -->|query_metrics, query_logs,<br/>get_deploy_history, run_analysis| TR[(Tool registry<br/>timeouts, retries, structured errors,<br/>FAULT_INJECT, approval gate)]
     K -->|search_knowledge| TR
     R -->|execute_action - approval required| TR
@@ -54,4 +56,5 @@ flowchart TD
 - `execute_action` and `post_status_update` refuse to run without an approval record (enforced in the registry, not in the agents).
 - Retrieval below threshold returns "insufficient guidance"; Remediation then asks the human instead of improvising.
 - Runbooks carry `last_reviewed`; Knowledge flags conflicts between sources and prefers the newer one.
+- The Critic verifies postmortem claims (versions, numbers, action verbs, identifiers, citations) against recorded evidence; unsupported claims go back to the Scribe once, then are flagged.
 - `run_analysis` runs in an AST-checked, isolated subprocess with a hard timeout.

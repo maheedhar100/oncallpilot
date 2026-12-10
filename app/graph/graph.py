@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Send
 
 from app.agents.commander import commander_node
+from app.agents.critic import critic_node
 from app.agents.investigator import investigator_node
 from app.agents.knowledge import knowledge_node
 from app.agents.remediation import remediation_node
@@ -19,7 +20,7 @@ from app.hitl import autonomy
 from app.tools import registry
 from app.tools.simclient import get_sim
 
-AGENTS = ["investigator", "knowledge", "remediation", "scribe"]
+AGENTS = ["investigator", "knowledge", "remediation", "scribe", "critic"]
 
 
 def _route(state: dict):
@@ -40,6 +41,7 @@ def build_graph(checkpointer=None):
     g.add_node("knowledge", knowledge_node)
     g.add_node("remediation", remediation_node)
     g.add_node("scribe", scribe_node)
+    g.add_node("critic", critic_node)
     g.add_edge(START, "triage")
     g.add_edge("triage", "commander")
     g.add_conditional_edges("commander", _route, [*AGENTS, END])

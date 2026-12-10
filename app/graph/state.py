@@ -33,6 +33,7 @@ class IncidentState(TypedDict, total=False):
     postmortem: str
     tickets: list[dict]
     proposals: list[dict]
+    critic: dict
     postmortem_files: dict
     root_cause: dict | None
     resolved: bool

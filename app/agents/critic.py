@@ -55,7 +55,7 @@ def corpus(state: dict) -> tuple[str, list[float]]:
     for s in state.get("sources") or []:
         parts += [s.get("doc_id", ""), s.get("title", "")]
     # counters the Scribe legitimately reports about the response itself
-    parts += [f"{len(state.get('hypotheses') or [])} hypotheses", f"{len(state.get('replans') or [])} replans",
+    parts += [f"{len(state.get('hypotheses') or [])} hypotheses", f"{len([r for r in state.get('replans') or [] if r['reason'] != 'critic_revision'])} replans",
               f"{state.get('hitl_count', 0)} human decisions", f"{state.get('steps', 0)} steps"]
     text = "\n".join(parts).lower()
     nums = []
