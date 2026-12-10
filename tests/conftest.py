@@ -11,6 +11,7 @@ os.environ.pop("SHOPSIM_URL", None)
 os.environ.pop("FAULT_INJECT", None)
 os.environ["TICKETS_DB"] = str(Path(__import__("tempfile").mkdtemp()) / "tickets.db")
 os.environ.pop("SLACK_WEBHOOK_URL", None)
+os.environ["POSTMORTEM_DIR"] = str(Path(__import__("tempfile").mkdtemp()))
 
 
 @pytest.fixture(autouse=True)

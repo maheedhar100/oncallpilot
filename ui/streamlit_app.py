@@ -215,7 +215,12 @@ with tabs[5]:
         st.dataframe(pd.DataFrame([{k: t[k] for k in ("ref", "title", "priority", "owner", "status")} for t in S["tickets"]]),
                      hide_index=True, width="stretch")
     if S.get("postmortem"):
-        st.download_button("Download postmortem.md", S["postmortem"], file_name=f"{sess.incident_id}.md")
+        dl = st.columns(2)
+        dl[0].download_button("⬇ Download Markdown", S["postmortem"], file_name=f"{sess.incident_id}.md", mime="text/markdown")
+        docx = (S.get("postmortem_files") or {}).get("docx")
+        if docx and Path(docx).exists():
+            dl[1].download_button("⬇ Download Word (.docx)", Path(docx).read_bytes(), file_name=f"{sess.incident_id}.docx",
+                                  mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         st.markdown(S["postmortem"])
     else:
         st.caption("The Scribe drafts the postmortem after the incident is resolved.")

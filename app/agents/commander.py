@@ -87,6 +87,7 @@ def commander_node(state: dict) -> dict:
     resolved = state.get("resolved", False)
     postmortem = state.get("postmortem", "")
     tickets = list(state.get("tickets") or [])
+    pm_files = dict(state.get("postmortem_files") or {})
     phase = state.get("phase", "investigating")
     tr = Tracer("commander")
     messages: list[dict] = []
@@ -305,6 +306,7 @@ def commander_node(state: dict) -> dict:
         elif kind == "postmortem":
             postmortem = data.get("markdown", "")
             tickets = data.get("tickets", [])
+            pm_files = data.get("files", {})
     # 4) deterministic scheduling
     for t in tasks:
         if t["status"] == "running":
@@ -328,6 +330,6 @@ def commander_node(state: dict) -> dict:
     return {"tasks": tasks, "hypotheses": hyps, "seq": seq, "replans": replans, "constraints": constraints,
             "sources": sources, "conflicts": conflicts, "remediation": rem, "actions": actions,
             "status_updates": status_updates, "incident": incident, "root_cause": root, "resolved": resolved,
-            "postmortem": postmortem, "tickets": tickets, "phase": phase, "next_task": nxt["id"] if nxt else None,
+            "postmortem": postmortem, "tickets": tickets, "postmortem_files": pm_files, "phase": phase, "next_task": nxt["id"] if nxt else None,
             "next_tasks": [t["id"] for t in batch], "last_results": "RESET",
             "inbox": [], "trace": tr.events, "messages": messages}

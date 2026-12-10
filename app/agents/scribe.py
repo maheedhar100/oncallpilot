@@ -95,7 +95,8 @@ def postmortem(state: dict, task: dict, tr: Tracer) -> dict:
         "actions_taken": f["actions"], "evidence": rc.get("evidence", []), "action_items": items, "sources": srcs,
         "lessons": lessons})
     md = r["data"]["markdown"] if r["ok"] else ""
-    return {"status": "done" if r["ok"] else "failed", "data": {"markdown": md, "tickets": tickets}, "hitl": 0,
+    return {"status": "done" if r["ok"] else "failed", "data": {"markdown": md, "tickets": tickets,
+                                                           "files": {"md": (r["data"] or {}).get("path"), "docx": (r["data"] or {}).get("docx_path")}}, "hitl": 0,
             "message": f"**Scribe** — postmortem drafted ({len(md.splitlines())} lines); created {len(tickets)} follow-up "
                        f"ticket(s): {', '.join(t['ref'] for t in tickets) or 'none'}. See the Postmortem tab."}
 

@@ -13,7 +13,7 @@ DATA_DIR = ROOT / "data"
 KB_DIR = ROOT / "kb"
 CHROMA_DIR = DATA_DIR / "chroma"
 COMMS_LOG = DATA_DIR / "comms_log.jsonl"
-POSTMORTEM_DIR = DATA_DIR / "postmortems"
+POSTMORTEM_DIR = Path(os.getenv("POSTMORTEM_DIR") or ROOT / "outputs" / "postmortems")
 
 
 DEFAULT_LLM_MODEL = "groq:openai/gpt-oss-120b"  # the only place the default model name lives (besides .env.example)
