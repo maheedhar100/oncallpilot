@@ -1,0 +1,29 @@
+# docker compose up --build        (copy .env.example to .env first and set GROQ_API_KEY, or LLM_MODEL=fake)
+# NOTE: not run during development; the tested path is the local venv (see README).
+services:
+  shopsim:
+    build: .
+    command: ["python", "-m", "uvicorn", "shopsim.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    env_file: .env               # LLM_MODEL, GROQ_API_KEY, SLACK_WEBHOOK_URL, FAULT_INJECT, ...
+    environment:
+      SHOPSIM_URL: http://shopsim:8001   # takes precedence over .env
+    depends_on:
+      shopsim:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data          # Chroma index, tickets.db, comms log persist on the host
+      - ./outputs:/app/outputs    # generated postmortems (.md/.docx)
+    restart: unless-stopped

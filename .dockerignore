@@ -1,0 +1,12 @@
+.git
+.venv
+.idea
+.env
+__pycache__
+*.pyc
+data/chroma
+data/comms_log.jsonl
+data/tickets.db
+outputs
+eval/results
+.pytest_cache

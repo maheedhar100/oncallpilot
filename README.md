@@ -34,6 +34,12 @@ scripted, deterministic path that needs no network or key (the agents' decisions
 .\run.ps1 eval                  # python -m eval.run_eval
 ```
 
+## Docker (not tested)
+
+`Dockerfile` and `docker-compose.yml` start ShopSim and the console as two services (`docker compose up --build`, console on
+http://localhost:8501, `.env` passed in, `data/` and `outputs/` mounted). They were written but **never built or run**: the tested path is the
+local venv above. Expect to debug them if you use them.
+
 ## Reproduce the scenarios
 
 Pick one in the console sidebar (or `python -m app.cli --scenario <name>`):
