@@ -1,0 +1,46 @@
+from app.graph.graph import IncidentSession
+
+
+def approve_all(p):
+    return {"decision": "approve"} if p["type"] == "approval" else {"text": "checkout errors since 15m"}
+
+
+def test_end_to_end_happy_path_fake_llm():
+    s = IncidentSession("bad_deploy")
+    st = s.run(approve_all)
+    assert s.done and st["phase"] == "closed" and st["resolved"]
+    assert st["root_cause"]["id"] == "deploy:checkout:v2.14.0" and st["root_cause"]["confirmed"]
+    assert [a["key"] for a in st["actions"]] == ["rollback_deploy:checkout"]
+    assert st["hitl_count"] == 2  # action approval + status update approval
+    assert st["postmortem"].startswith("# Postmortem") and "[rb-" in st["postmortem"]
+    assert all(t["status"] in ("done", "cancelled") for t in st["tasks"])
+    assert any(e["type"] == "llm" and e["llm"] == "fake" for e in st["trace"])
+
+
+def test_red_herring_triggers_replan():
+    st = IncidentSession("red_herring_deploy").run(approve_all)
+    assert st["root_cause"]["id"] == "saturation:inventory"
+    assert any(r["reason"] == "hypothesis_refuted" for r in st["replans"])
+    assert not any(a["key"] == "rollback_deploy:inventory" for a in st["actions"])
+
+
+def test_rejection_and_constraint_replans():
+    n = {"a": 0}
+
+    def resp(p):
+        if p.get("kind") == "action":
+            n["a"] += 1
+            if n["a"] == 1:
+                return {"decision": "message", "text": "no restarts please"}
+        return approve_all(p)
+
+    st = IncidentSession("redis_cache_failure").run(resp)
+    assert "no_restarts" in st["constraints"]
+    assert [a["key"] for a in st["actions"]] == ["failover_redis:cart-redis"]
+    assert any(r["reason"] == "requirement_changed" for r in st["replans"])
+
+
+def test_conflict_flagged_and_newer_source_used():
+    st = IncidentSession("payment_gateway_outage").run(approve_all)
+    assert st["conflicts"] and st["conflicts"][0]["preferred"] == "pm-2025-08-payflow-outage"
+    assert [a["key"] for a in st["actions"]] == ["set_feature_flag:payments.provider"]

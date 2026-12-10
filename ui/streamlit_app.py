@@ -182,7 +182,7 @@ with tabs[3]:
         agents = sorted({e["agent"] for e in tr})
         pick = st.multiselect("Agents", agents, default=agents)
         df = pd.DataFrame([{"#": i, "time": e["ts"], "agent": e["agent"], "task": e.get("task"), "type": e["type"],
-                            "ok": str(e.get("ok", "")), "attempts": e.get("attempts", ""), "ms": e.get("latency_ms", ""),
+                            "ok": str(e.get("ok", "")), "attempts": str(e.get("attempts", "")), "ms": str(e.get("latency_ms", "")),
                             "event": e["summary"]} for i, e in enumerate(tr) if e["agent"] in pick])
         st.dataframe(df, hide_index=True, width="stretch", height=520)
 

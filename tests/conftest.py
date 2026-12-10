@@ -1,0 +1,23 @@
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ["LLM_MODEL"] = "fake"
+os.environ.pop("SHOPSIM_URL", None)
+os.environ.pop("FAULT_INJECT", None)
+
+
+@pytest.fixture(autouse=True)
+def _isolate():
+    from app import llm
+    from app.tools import registry, simclient
+    from shopsim.model import ShopSim
+    llm.set_model("fake")
+    registry.set_faults({})
+    simclient.set_sim(ShopSim())
+    yield
+    registry.set_faults({})
