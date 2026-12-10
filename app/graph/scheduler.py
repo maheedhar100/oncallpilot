@@ -25,6 +25,20 @@ def next_ready(tasks: list[dict]) -> dict | None:
     return min(r, key=lambda t: (t["priority"], t["seq"])) if r else None
 
 
+PARALLEL_SAFE = {"investigator", "knowledge"}  # read-only agents; remediation/scribe/triage are never fanned out
+
+
+def next_batch(tasks: list[dict], max_parallel: int = 3) -> list[dict]:
+    """Deterministic batch: the best ready task; if it is read-only, also every other ready read-only task
+    (by priority, seq) up to max_parallel. Remediation and Scribe always run alone (human in the loop)."""
+    r = sorted(ready(tasks), key=lambda t: (t["priority"], t["seq"]))
+    if not r:
+        return []
+    if r[0]["agent"] not in PARALLEL_SAFE or max_parallel <= 1:
+        return [r[0]]
+    return [t for t in r if t["agent"] in PARALLEL_SAFE][:max_parallel]
+
+
 def cancel_pending(tasks: list[dict], pred) -> list[str]:
     ids = []
     for t in tasks:

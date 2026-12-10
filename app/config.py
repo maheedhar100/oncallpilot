@@ -31,5 +31,10 @@ def fault_inject_env() -> str:
     return os.getenv("FAULT_INJECT", "")
 
 
+def max_parallel() -> int:
+    """Max read-only tasks the Commander fans out per step via LangGraph Send (1 = sequential)."""
+    return max(1, int(os.getenv("MAX_PARALLEL", "3")))
+
+
 RAG_MIN_SIMILARITY = float(os.getenv("RAG_MIN_SIMILARITY", "0.30"))
 RAG_MIN_BM25 = float(os.getenv("RAG_MIN_BM25", "3.0"))

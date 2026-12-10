@@ -6,7 +6,7 @@ from typing import Callable, Iterator
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
+from langgraph.types import Command, Send
 
 from app.agents.commander import commander_node
 from app.agents.investigator import investigator_node
@@ -21,11 +21,14 @@ from app.tools.simclient import get_sim
 AGENTS = ["investigator", "knowledge", "remediation", "scribe"]
 
 
-def _route(state: dict) -> str:
-    tid = state.get("next_task")
-    if not tid:
-        return "end"
-    return next(t["agent"] for t in state["tasks"] if t["id"] == tid)
+def _route(state: dict):
+    """Fan out: one Send per scheduled task. Independent read-only tasks run concurrently in one superstep and
+    their results are merged (reducers) before the Commander runs again."""
+    ids = state.get("next_tasks") or []
+    if not ids:
+        return END
+    by_id = {t["id"]: t for t in state["tasks"]}
+    return [Send(by_id[i]["agent"], {**state, "next_task": i}) for i in ids]
 
 
 def build_graph(checkpointer=None):
@@ -38,7 +41,7 @@ def build_graph(checkpointer=None):
     g.add_node("scribe", scribe_node)
     g.add_edge(START, "triage")
     g.add_edge("triage", "commander")
-    g.add_conditional_edges("commander", _route, {**{a: a for a in AGENTS}, "end": END})
+    g.add_conditional_edges("commander", _route, [*AGENTS, END])
     for a in AGENTS:
         g.add_edge(a, "commander")
     return g.compile(checkpointer=checkpointer or MemorySaver())

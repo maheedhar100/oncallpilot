@@ -5,6 +5,13 @@ import operator
 from typing import Annotated, Any, TypedDict
 
 
+def collect(old, new):
+    """Reducer for parallel worker results; the Commander clears it by returning "RESET"."""
+    if isinstance(new, str) and new == "RESET":
+        return []
+    return list(old or []) + list(new or [])
+
+
 class IncidentState(TypedDict, total=False):
     incident_id: str
     scenario: str
@@ -13,6 +20,7 @@ class IncidentState(TypedDict, total=False):
     hypotheses: list[dict]            # hypothesis board
     tasks: list[dict]                 # task DAG
     next_task: str | None
+    next_tasks: list[str]
     seq: int
     constraints: list[str]
     inbox: list[str]                  # user messages not yet processed by the Commander
@@ -26,8 +34,8 @@ class IncidentState(TypedDict, total=False):
     root_cause: dict | None
     resolved: bool
     phase: str
-    last_result: dict | None
+    last_results: Annotated[list, collect]
     hitl_count: int
-    steps: int
+    steps: Annotated[int, operator.add]
     messages: Annotated[list, operator.add]
     trace: Annotated[list, operator.add]

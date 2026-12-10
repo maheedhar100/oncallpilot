@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 
+from app import config
 from app.agents.remediation import blocked_actions, pick
 from app.graph import scheduler as S
 from app.graph.events import Tracer, msg
@@ -98,13 +99,25 @@ def commander_node(state: dict) -> dict:
         tr.replan(reason, detail)
         messages.append(msg("commander", f"🔁 **Replan v{len(replans) + 1}** — `{reason}`: {detail}"))
 
-    def test_next(after: str = "") -> bool:
-        nxt = next((h for h in hyps if h["status"] == "open"), None)
-        if not nxt:
-            return False
-        nxt["status"] = "testing"
-        add("investigator", "test_hypothesis", {"hypothesis_id": nxt["id"]}, priority=3, label=f"test {nxt['id']}: {nxt['title']}")
-        return True
+    max_par = config.max_parallel()
+    par_hyps = min(2, max_par)  # hypotheses tested concurrently
+
+    def test_next() -> bool:
+        """Top up concurrent hypothesis tests. True if something is (or already was) in flight / a cause is found."""
+        if root is not None:
+            return True
+        testing = sum(1 for h in hyps if h["status"] == "testing")
+        queued = False
+        while testing < par_hyps:
+            nxt = next((h for h in hyps if h["status"] == "open"), None)
+            if not nxt:
+                break
+            nxt["status"] = "testing"
+            add("investigator", "test_hypothesis", {"hypothesis_id": nxt["id"]}, priority=3,
+                label=f"test {nxt['id']}: {nxt['title']}")
+            testing += 1
+            queued = True
+        return queued or testing > 0
 
     def schedule_remediate():
         add("remediation", "remediate", {"hypothesis_id": rem.get("hypothesis_id")}, priority=2,
@@ -138,8 +151,10 @@ def commander_node(state: dict) -> dict:
             messages.append(msg("commander", "📋 **Plan v1** — gather context (deploys, topology, KB), build a hypothesis "
                                              "board, test hypotheses cheapest-first, then remediate with approval."))
     # 3) fold in the last agent result
-    lr = state.get("last_result")
-    if lr:
+    results = sorted(state.get("last_results") or [], key=lambda r: -((r.get("data") or {}).get("score") or 0))
+    if len(results) > 1:
+        tr.decision(f"merged {len(results)} parallel results: " + ", ".join(f"{r['task_id']}:{r['kind']}" for r in results))
+    for lr in results:
         task = S.get(tasks, lr["task_id"])
         if task and task["status"] in ("running", "pending"):
             task["status"] = "done" if lr["status"] == "done" else "failed"
@@ -167,8 +182,16 @@ def commander_node(state: dict) -> dict:
                 h["title"] = f"{h['params']['client']} is hogging {h['params']['db']} connections"
             if h["kind"] == "saturation" and h["params"].get("client"):
                 h["title"] = f"{h['params']['service']} saturated by traffic burst from {h['params']['client']}"
-            if verdict == "supported":
+            if verdict == "supported" and root is not None:
+                h["status"] = "supported"  # a better-scored sibling already won this round
+            elif verdict == "supported":
                 h["status"] = "supported"
+                cancelled = S.cancel_pending(tasks, lambda t: t["kind"] == "test_hypothesis")
+                for t in tasks:  # hypotheses whose queued test was cancelled go back to the board
+                    if t["id"] in cancelled:
+                        x = next((y for y in hyps if y["id"] == t["args"].get("hypothesis_id")), None)
+                        if x and x["status"] == "testing":
+                            x["status"] = "open"
                 root = {"hypothesis_id": h["id"], "id": root_cause_id(h), "title": h["title"], "kind": h["kind"],
                         "params": h["params"], "evidence": h["evidence"], "score": h["score"], "confirmed": False}
                 tr.decision(f"leading root cause: {root['id']} (score {h['score']})")
@@ -177,9 +200,16 @@ def commander_node(state: dict) -> dict:
             elif verdict == "refuted":
                 h["status"] = "refuted"
                 reason = next((e for e in h["evidence"] if "BEFORE" in e or "no " in e), "evidence does not support it")
-                nxt = next((x for x in hyps if x["status"] == "open"), None)
-                replan("hypothesis_refuted", f"{h['id']} '{h['title']}' refuted ({reason})" +
-                       (f"; next: {nxt['id']} '{nxt['title']}'" if nxt else "; no hypotheses left"))
+                nxt = next((x for x in hyps if x["status"] in ("open", "testing")), None)
+                win = next((x for x in hyps if root and x["id"] == root["hypothesis_id"]), None)
+                if root is None:
+                    replan("hypothesis_refuted", f"{h['id']} '{h['title']}' refuted ({reason})" +
+                           (f"; next: {nxt['id']} '{nxt['title']}'" if nxt else "; no hypotheses left"))
+                elif win and h["prior"] > win["prior"]:  # the favourite was wrong; the parallel branch found the cause
+                    replan("hypothesis_refuted", f"{h['id']} '{h['title']}' refuted ({reason}); parallel test of "
+                                                 f"{win['id']} '{win['title']}' found the cause instead")
+                else:
+                    tr.decision(f"{h['id']} refuted in parallel with the winning hypothesis ({reason})")
                 if not test_next():
                     phase = "needs_human"
             elif not lr.get("failed_tools") and not task["args"].get("fallback"):  # weak evidence, tools fine
@@ -264,10 +294,13 @@ def commander_node(state: dict) -> dict:
     for t in tasks:
         if t["status"] == "running":
             t["status"] = "pending"
-    nxt = S.next_ready(tasks) if phase != "needs_human" else None
-    if nxt:
-        nxt["status"] = "running"
-        tr.decision(f"schedule {nxt['id']} -> {nxt['agent']}.{nxt['kind']} ({nxt['label']})")
+    batch = S.next_batch(tasks, max_par) if phase != "needs_human" else []
+    nxt = batch[0] if batch else None
+    for t in batch:
+        t["status"] = "running"
+    if batch:
+        tr.decision(("FAN-OUT x%d: " % len(batch) if len(batch) > 1 else "schedule ") +
+                    ", ".join(f"{t['id']} -> {t['agent']}.{t['kind']}" for t in batch))
     elif phase not in ("needs_human",):
         phase = "closed" if resolved else "needs_human"
         if phase == "needs_human":
@@ -278,5 +311,6 @@ def commander_node(state: dict) -> dict:
     return {"tasks": tasks, "hypotheses": hyps, "seq": seq, "replans": replans, "constraints": constraints,
             "sources": sources, "conflicts": conflicts, "remediation": rem, "actions": actions,
             "status_updates": status_updates, "incident": incident, "root_cause": root, "resolved": resolved,
-            "postmortem": postmortem, "phase": phase, "next_task": nxt["id"] if nxt else None, "last_result": None,
+            "postmortem": postmortem, "phase": phase, "next_task": nxt["id"] if nxt else None,
+            "next_tasks": [t["id"] for t in batch], "last_results": "RESET",
             "inbox": [], "trace": tr.events, "messages": messages}

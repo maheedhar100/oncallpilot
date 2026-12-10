@@ -153,6 +153,6 @@ def knowledge_node(state: dict) -> dict:
     tr = Tracer("knowledge", task["id"])
     fn = {"context": context_search, "remediation_lookup": remediation_lookup}[task["kind"]]
     out = fn(state, task, tr)
-    return {"last_result": {"task_id": task["id"], "kind": task["kind"], "status": out["status"], "data": out["data"],
-                            "failed_tools": tr.failed_tools},
-            "trace": tr.events, "messages": [msg("knowledge", out["message"])], "steps": state.get("steps", 0) + 1}
+    return {"last_results": [{"task_id": task["id"], "kind": task["kind"], "status": out["status"], "data": out["data"],
+                            "failed_tools": tr.failed_tools}],
+            "trace": tr.events, "messages": [msg("knowledge", out["message"])], "steps": 1}

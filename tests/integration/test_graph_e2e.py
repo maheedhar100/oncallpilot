@@ -44,3 +44,14 @@ def test_conflict_flagged_and_newer_source_used():
     st = IncidentSession("payment_gateway_outage").run(approve_all)
     assert st["conflicts"] and st["conflicts"][0]["preferred"] == "pm-2025-08-payflow-outage"
     assert [a["key"] for a in st["actions"]] == ["set_feature_flag:payments.provider"]
+
+
+def test_parallel_fan_out_and_sequential_equivalence(monkeypatch):
+    par = IncidentSession("red_herring_deploy").run(approve_all)
+    fan = [e["summary"] for e in par["trace"] if e["agent"] == "commander" and e["summary"].startswith("FAN-OUT")]
+    assert len(fan) >= 2 and any("test_hypothesis" in f for f in fan)
+    monkeypatch.setenv("MAX_PARALLEL", "1")
+    seq = IncidentSession("red_herring_deploy").run(approve_all)
+    assert not [e for e in seq["trace"] if e["summary"].startswith("FAN-OUT")]
+    assert seq["root_cause"]["id"] == par["root_cause"]["id"]
+    assert [a["key"] for a in seq["actions"]] == [a["key"] for a in par["actions"]]

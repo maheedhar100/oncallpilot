@@ -91,7 +91,7 @@ def scribe_node(state: dict) -> dict:
     task = next(t for t in state["tasks"] if t["id"] == state["next_task"])
     tr = Tracer("scribe", task["id"])
     out = {"status_update": status_update, "postmortem": postmortem}[task["kind"]](state, task, tr)
-    return {"last_result": {"task_id": task["id"], "kind": task["kind"], "status": out["status"], "data": out["data"],
-                            "failed_tools": tr.failed_tools},
+    return {"last_results": [{"task_id": task["id"], "kind": task["kind"], "status": out["status"], "data": out["data"],
+                            "failed_tools": tr.failed_tools}],
             "trace": tr.events, "messages": [msg("scribe", out["message"])],
-            "hitl_count": state.get("hitl_count", 0) + out["hitl"], "steps": state.get("steps", 0) + 1}
+            "hitl_count": state.get("hitl_count", 0) + out["hitl"], "steps": 1}

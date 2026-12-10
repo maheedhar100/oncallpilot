@@ -65,10 +65,10 @@ def remediation_node(state: dict) -> dict:
     cand = pick(rem, constraints)
 
     def done(outcome: str, message: str, **data):
-        return {"last_result": {"task_id": task["id"], "kind": "remediate", "status": "done",
-                                "data": {"outcome": outcome, **data}, "failed_tools": tr.failed_tools},
+        return {"last_results": [{"task_id": task["id"], "kind": "remediate", "status": "done",
+                                "data": {"outcome": outcome, **data}, "failed_tools": tr.failed_tools}],
                 "trace": tr.events, "messages": [msg("remediation", message)], "hitl_count": hitl,
-                "steps": state.get("steps", 0) + 1}
+                "steps": 1}
 
     if cand is None:
         why = "the knowledge base had insufficient guidance" if not rem.get("candidates") else \

@@ -79,4 +79,4 @@ def triage_node(state: dict) -> dict:
     messages.append(msg("triage", f"**Triage** — {severity}. Affected: `{incident['service']}` ({incident['symptom'] or 'unspecified'}). "
                                   f"Active alerts: {alert_txt}."))
     return {"report": report, "incident": incident, "hitl_count": hitl, "trace": tr.events, "messages": messages,
-            "phase": "investigating", "steps": state.get("steps", 0) + 1}
+            "phase": "investigating", "steps": 1}
