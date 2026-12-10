@@ -10,3 +10,6 @@ eval/results/
 data/comms_log.jsonl
 data/postmortems/
 outputs/
+
+.claude/
+.agents/
