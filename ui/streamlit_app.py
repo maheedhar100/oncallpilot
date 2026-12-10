@@ -180,6 +180,34 @@ def run_stream(resume=None):
     st.rerun()
 
 
+def chat_box(sess_: "IncidentSession | None", pending_=None) -> None:
+    """The ONE chat input: root level (pinned to the bottom of the page, visible on every tab), never disabled by us.
+    Streamlit itself greys it out only while a script run is executing. Behaviour by state:
+      no incident        -> the text starts an incident from the selected scenario
+      question pending   -> the text is the answer
+      action approval    -> the text is a new instruction (e.g. "no restarts") -> requirement_changed replan
+      otherwise          -> queued for the Commander (processed at its next step)"""
+    placeholder = "Describe the incident to start one" if sess_ is None else "Message the incident team (e.g. no restarts, we are at peak)"
+    txt = st.chat_input(placeholder, key="chat_msg", disabled=False)
+    if not txt:
+        return
+    if sess_ is None:
+        llm.set_model(model.strip() or None)
+        ss.sess = IncidentSession(scen, txt, faults=faults, autonomy_level=autonomy_level)
+        run_stream()
+    elif pending_ and pending_["type"] == "question":
+        run_stream({"text": txt})
+    elif pending_ and pending_.get("kind") == "action":
+        run_stream({"decision": "message", "text": txt})
+    elif pending_:
+        sess_.inject_message(txt)
+        st.rerun()
+    else:
+        sess_.inject_message(txt)
+        st.toast("Noted. Start a new incident to act on it." if sess_.done else "Queued for the Commander.")
+        st.rerun()
+
+
 if start:
     llm.set_model(model.strip() or None)
     ss.sess = IncidentSession(scen, report, faults=faults, autonomy_level=autonomy_level)
@@ -191,10 +219,7 @@ if not sess:
     st.markdown('<div class="topbar"><span class="brand">ONCALLPILOT</span><span class="id">no active incident</span></div>',
                 unsafe_allow_html=True)
     note("Select a scenario in the sidebar and press <b>Start incident</b>, or describe the incident in the box below.")
-    if txt := st.chat_input("Describe the incident"):
-        llm.set_model(model.strip() or None)
-        ss.sess = IncidentSession(scen, txt, faults=faults, autonomy_level=autonomy_level)
-        run_stream()
+    chat_box(None)
     st.stop()
 
 S = sess.state
@@ -324,18 +349,6 @@ with tabs[0]:
                     run_stream({"decision": "modify", "message": msg_txt} if edited else {"decision": "approve"})
                 if b[1].button("Don't post", width="stretch"):
                     run_stream({"decision": "reject"})
-    if txt := st.chat_input("Message the incident team"):
-        if pending and pending["type"] == "question":
-            run_stream({"text": txt})
-        elif pending and pending.get("kind") == "action":
-            run_stream({"decision": "message", "text": txt})
-        elif pending:
-            sess.inject_message(txt)
-            st.rerun()
-        else:
-            sess.inject_message(txt)
-            st.toast("Noted. Start a new incident to act on it." if sess.done else "Queued for the Commander.")
-            st.rerun()
 
 # ------------------------------------------------------------------ plan
 with tabs[1]:
@@ -425,3 +438,6 @@ with tabs[5]:
         st.markdown(clean(S["postmortem"]))
     else:
         st.caption("The Scribe drafts the postmortem after the incident is resolved.")
+
+# ------------------------------------------------------------------ chat input (root level, all tabs)
+chat_box(sess, pending)
