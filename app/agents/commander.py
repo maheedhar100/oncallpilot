@@ -87,6 +87,7 @@ def commander_node(state: dict) -> dict:
     resolved = state.get("resolved", False)
     postmortem = state.get("postmortem", "")
     tickets = list(state.get("tickets") or [])
+    proposals = list(state.get("proposals") or [])
     pm_files = dict(state.get("postmortem_files") or {})
     phase = state.get("phase", "investigating")
     tr = Tracer("commander")
@@ -300,6 +301,13 @@ def commander_node(state: dict) -> dict:
                         phase = "needs_human"
             elif outcome == "escalated":
                 phase = "needs_human"
+            elif outcome == "suggested":
+                proposals.append(data["proposal"])
+                phase = "suggested"
+                resolved = False
+                tr.decision("suggest-only autonomy: proposal recorded, no changes made; stopping")
+                messages.append(msg("commander", "🛑 **Suggest-only mode** — stopping with a proposal for a human to execute: "
+                                                 f"`{data['proposal']['action']} {data['proposal']['target']}`."))
         elif kind == "status_update":
             if data.get("posted"):
                 status_updates.append({"message": data.get("message")})
@@ -313,14 +321,14 @@ def commander_node(state: dict) -> dict:
             t["status"] = "pending"
     if halted:
         phase = "needs_human"
-    batch = S.next_batch(tasks, max_par) if phase != "needs_human" else []
+    batch = S.next_batch(tasks, max_par) if phase not in ("needs_human", "suggested") else []
     nxt = batch[0] if batch else None
     for t in batch:
         t["status"] = "running"
     if batch:
         tr.decision(("FAN-OUT x%d: " % len(batch) if len(batch) > 1 else "schedule ") +
                     ", ".join(f"{t['id']} -> {t['agent']}.{t['kind']}" for t in batch))
-    elif phase not in ("needs_human",):
+    elif phase not in ("needs_human", "suggested"):
         phase = "closed" if resolved else "needs_human"
         if phase == "needs_human":
             messages.append(msg("commander", "⚠️ No further automated steps. Escalating to a human responder."))
@@ -330,6 +338,6 @@ def commander_node(state: dict) -> dict:
     return {"tasks": tasks, "hypotheses": hyps, "seq": seq, "replans": replans, "constraints": constraints,
             "sources": sources, "conflicts": conflicts, "remediation": rem, "actions": actions,
             "status_updates": status_updates, "incident": incident, "root_cause": root, "resolved": resolved,
-            "postmortem": postmortem, "tickets": tickets, "postmortem_files": pm_files, "phase": phase, "next_task": nxt["id"] if nxt else None,
+            "postmortem": postmortem, "tickets": tickets, "proposals": proposals, "postmortem_files": pm_files, "phase": phase, "next_task": nxt["id"] if nxt else None,
             "next_tasks": [t["id"] for t in batch], "last_results": "RESET",
             "inbox": [], "trace": tr.events, "messages": messages}

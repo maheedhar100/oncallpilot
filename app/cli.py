@@ -19,10 +19,11 @@ def main():
     ap.add_argument("--fault", default="", help="e.g. query_logs:error,query_metrics:flaky")
     ap.add_argument("--llm", default=None, help="override LLM_MODEL (e.g. fake)")
     ap.add_argument("--interactive", action="store_true")
+    ap.add_argument("--autonomy", default=None, choices=["suggest_only", "approve_each", "auto_low_risk"])
     a = ap.parse_args()
     if a.llm:
         llm.set_model(a.llm)
-    s = IncidentSession(a.scenario, a.report, faults=parse_faults(a.fault))
+    s = IncidentSession(a.scenario, a.report, faults=parse_faults(a.fault), autonomy_level=a.autonomy)
     print(f"== {s.incident_id} scenario={a.scenario} llm={llm.model_name()}")
 
     def responder(p: dict):

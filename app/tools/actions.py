@@ -12,6 +12,7 @@ ACTIONS: dict[str, dict] = {
     "set_feature_flag": {"desc": "Set a feature flag value", "params": ["value"]},
     "failover_redis": {"desc": "Promote a Redis replica to primary", "params": []},
     "failover_gateway": {"desc": "Route payments to another gateway", "params": []},
+    "clear_cache": {"desc": "Flush an application cache (low risk, reversible)", "params": []},
     "enable_rate_limit": {"desc": "Per-client rate limit at the edge", "params": ["rps_per_client"]},
 }
 

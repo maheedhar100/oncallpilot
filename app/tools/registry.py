@@ -98,6 +98,12 @@ def call(name: str, args: dict | None = None, approval: dict | None = None) -> d
                         "message": f"'{name}' changes production or notifies customers; human approval required",
                         "retryable": False}
         return _finish(res, t0)
+    if spec.approval_required:
+        from app.hitl import autonomy
+        err = autonomy.check(name, args, approval)
+        if err:
+            res["error"] = err
+            return _finish(res, t0)
     fault = active_faults().get(name)
     for attempt in range(1, spec.retries + 2):
         res["attempts"] = attempt

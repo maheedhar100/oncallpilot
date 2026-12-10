@@ -54,6 +54,17 @@ Pick one in the console sidebar (or `python -m app.cli --scenario <name>`):
 
 Toggle **Use vague report** to see Triage interrupt for missing information.
 
+## Autonomy levels
+
+Chosen in the console sidebar (or `--autonomy`, or `AUTONOMY_LEVEL`), enforced in code in `app/hitl/autonomy.py` and re-checked by the tool
+registry on every write, so a prompt or an agent bug cannot bypass them:
+
+| Level | Behaviour |
+|---|---|
+| `suggest_only` | read-only tools only; the agent proposes the action and drafts the status update, nothing is executed or posted |
+| `approve_each` (default) | every action and status update needs a human approval |
+| `auto_low_risk` | read-only tools and `clear_cache` run without asking; everything else still asks |
+
 ## Evaluation
 
 ```powershell

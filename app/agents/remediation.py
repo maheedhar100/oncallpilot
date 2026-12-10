@@ -6,10 +6,11 @@ import re
 from langgraph.types import interrupt
 
 from app.graph.events import Tracer, msg
+from app.hitl import autonomy
 from app.hitl.approvals import CONSTRAINT_BLOCKS, normalize
 
 RISK = {"rollback_deploy": "medium", "restart_service": "medium", "scale_service": "low", "pause_job": "low",
-        "set_feature_flag": "low", "failover_redis": "medium", "failover_gateway": "high", "enable_rate_limit": "low"}
+        "set_feature_flag": "low", "clear_cache": "low", "failover_redis": "medium", "failover_gateway": "high", "enable_rate_limit": "low"}
 
 
 def blocked_actions(constraints: list[str]) -> set[str]:
@@ -70,6 +71,15 @@ def remediation_node(state: dict) -> dict:
                 "trace": tr.events, "messages": [msg("remediation", message)], "hitl_count": hitl,
                 "steps": 1}
 
+    policy = autonomy.decide("action", cand["action"]) if cand else None
+    approver = "human"
+    if cand is not None and policy == "block":
+        summary = f"{cand['action']} {cand['target']} {cand['params'] or ''}".strip()
+        tr.hitl(f"suggest-only mode: proposing {summary} [{cand.get('doc_id')}] without executing")
+        return done("suggested", f"**Remediation** — *suggest-only mode*: I recommend `{summary}` "
+                                 f"(cited [{cand.get('doc_id')}]): {cand.get('rationale', '')} Nothing was executed.",
+                    key=cand["key"], proposal={"action": cand["action"], "target": cand["target"], "params": cand["params"],
+                                               "rationale": cand.get("rationale", ""), "doc_id": cand.get("doc_id")})
     if cand is None:
         why = "the knowledge base had insufficient guidance" if not rem.get("candidates") else \
             "all cited options were tried, rejected or blocked by constraints"
@@ -89,6 +99,12 @@ def remediation_node(state: dict) -> dict:
         approved = True  # the human typed the action themselves
         params = cand["params"]
         decision = {"decision": "approve", "note": "human-specified"}
+    elif policy == "auto":
+        params = dict(cand["params"])
+        approver = autonomy.POLICY_APPROVER
+        decision = {"decision": "auto", "note": "auto-approved: low-risk action under auto_low_risk"}
+        approved = True
+        tr.hitl(f"auto-approved by policy ({autonomy.level()}): {cand['action']} {cand['target']}")
     else:
         payload = {"type": "approval", "kind": "action", "agent": "remediation", "action": cand["action"],
                    "target": cand["target"], "params": cand["params"], "rationale": cand.get("rationale", ""),
@@ -112,7 +128,7 @@ def remediation_node(state: dict) -> dict:
             params.update(decision.get("params") or {})
             tr.hitl(f"human MODIFIED params -> {params}")
         approved = True
-    approval = {"approved": approved, "approver": "human", "decision": decision["decision"]}
+    approval = {"approved": approved, "approver": approver, "decision": decision["decision"]}
     res = tr.tool("execute_action", {"action": cand["action"], "target": cand["target"], "params": params}, approval=approval)
     action_rec = {"action": cand["action"], "target": cand["target"], "params": params, "key": cand["key"],
                   "doc_id": cand.get("doc_id"), "at": (res.get("data") or {}).get("now"), "ok": res["ok"]}

@@ -6,6 +6,7 @@ from langgraph.types import interrupt
 from app import llm
 from app.agents import prompts
 from app.graph.events import Tracer, msg
+from app.hitl import autonomy
 from app.hitl.approvals import normalize
 
 
@@ -28,6 +29,10 @@ def status_update(state: dict, task: dict, tr: Tracer) -> dict:
           f"Next update in 30 minutes or on change.")
     text, meta = llm.complete(prompts.SCRIBE_STATUS, str(f), fb)
     tr.llm("status update draft", meta)
+    if autonomy.decide("status_update") == "block":
+        tr.hitl("suggest-only mode: status update drafted, not posted")
+        return {"status": "done", "data": {"posted": False, "draft": text}, "hitl": 0,
+                "message": f"**Scribe** — *suggest-only mode*: draft status update (not posted):\n> {text}"}
     tr.hitl("approval requested for status update")
     d = normalize(interrupt({"type": "approval", "kind": "status_update", "agent": "scribe", "message": text,
                              "summary": "Post status update to #incidents", "citations": ["rb-incident-comms"]}))

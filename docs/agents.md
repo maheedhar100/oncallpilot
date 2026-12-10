@@ -66,4 +66,6 @@ Interrupt payload → resume value (`app/hitl/approvals.py`):
 | `{type: approval, kind: action, action, target, params, rationale, citations, risk, hypothesis, constraints}` | `{decision: approve}`, `{decision: reject, note?}`, `{decision: modify, params}`, or `{decision: message, text}` (new instruction) |
 | `{type: approval, kind: status_update, message}` | `{decision: approve}`, `{decision: modify, message}`, `{decision: reject}` |
 
+Autonomy level (`suggest_only` / `approve_each` / `auto_low_risk`, `app/hitl/autonomy.py`) decides whether Remediation asks, auto-approves a low-risk
+action (`clear_cache` only) or only proposes (`outcome: suggested`, phase `suggested`); the registry re-checks it on every write.
 Remediation never executes without an approval record, and the registry independently refuses `execute_action` / `post_status_update` without one.

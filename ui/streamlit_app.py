@@ -31,6 +31,9 @@ with st.sidebar:
     default_report = SCENARIOS[scen].vague_report if vague else SCENARIOS[scen].report
     report = st.text_area("Incident report", value=default_report, height=90, key=f"report_{scen}_{vague}")
     model = st.text_input("LLM_MODEL", value=llm.model_name(), help="'fake' = deterministic scripted path")
+    autonomy_level = st.selectbox("Autonomy", ["approve_each", "suggest_only", "auto_low_risk"],
+                                  help="suggest_only: propose, never execute. approve_each: human approves every action (default). "
+                                       "auto_low_risk: read-only + clear_cache run automatically; everything else asks.")
     st.caption("Fault injection (tool registry)")
     faults = {}
     for t in FAULT_TOOLS:
@@ -58,7 +61,7 @@ def run_stream(resume=None):
 
 if start:
     llm.set_model(model.strip() or None)
-    ss.sess = IncidentSession(scen, report, faults=faults)
+    ss.sess = IncidentSession(scen, report, faults=faults, autonomy_level=autonomy_level)
     ss.pop("streamed", None)
     run_stream()
 
@@ -68,7 +71,7 @@ if not sess:
     st.info("Pick a scenario in the sidebar and press **Start incident**, or type a report below.")
     if txt := st.chat_input("Describe the incident…"):
         llm.set_model(model.strip() or None)
-        ss.sess = IncidentSession(scen, txt, faults=faults)
+        ss.sess = IncidentSession(scen, txt, faults=faults, autonomy_level=autonomy_level)
         run_stream()
     st.stop()
 
@@ -87,6 +90,11 @@ if S.get("root_cause"):
     (st.success if rc.get("confirmed") else st.warning)(
         f"Root cause {'(confirmed by verification)' if rc.get('confirmed') else '(leading hypothesis)'}: "
         f"**{rc['title']}** — `{rc['id']}`")
+if S.get("proposals"):
+    for p_ in S["proposals"]:
+        st.info(f"🛑 **Suggest-only proposal (not executed):** `{p_['action']} {p_['target']} {p_['params'] or ''}` "
+                f"[{p_.get('doc_id')}] — {p_.get('rationale', '')}")
+st.caption(f"Autonomy: `{sess.autonomy or 'approve_each'}`")
 if S.get("constraints"):
     st.caption("Active constraints: " + ", ".join(f"`{x}`" for x in S["constraints"]))
 

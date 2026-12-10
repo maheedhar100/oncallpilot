@@ -105,3 +105,44 @@ def test_triage_uses_service_graph_and_scribe_creates_tickets():
     rows = list_tickets(s.incident_id)
     assert rows and len(rows) == len(st["tickets"]) and all(r["ref"] in st["postmortem"] for r in rows)
     assert not any(e.get("tool") == "create_ticket" and e["agent"] != "scribe" for e in st["trace"])
+
+
+def test_autonomy_suggest_only_executes_and_posts_nothing():
+    s = IncidentSession("bad_deploy", autonomy_level="suggest_only")
+    asked = []
+    st = s.run(lambda p: asked.append(p) or approve_all(p))
+    assert st["phase"] == "suggested" and not st["resolved"] and not st["actions"]
+    assert get_sim_actions() == []
+    assert st["proposals"][0]["action"] == "rollback_deploy" and st["proposals"][0]["doc_id"]
+    assert not [p for p in asked if p["type"] == "approval"]  # nothing to approve: nothing executes
+    assert any("Suggest-only" in m["content"] for m in st["messages"])
+
+
+def get_sim_actions():
+    from app.tools.simclient import get_sim
+    return get_sim().info()["actions"]
+
+
+def test_autonomy_approve_each_is_default_and_asks():
+    asked = []
+    st = IncidentSession("bad_deploy").run(lambda p: asked.append(p.get("kind")) or approve_all(p))
+    assert asked.count("action") == 1 and st["resolved"]
+
+
+def test_autonomy_auto_low_risk_skips_approval_only_for_clear_cache(monkeypatch):
+    from app.agents import remediation as rem
+    real_pick = rem.pick
+
+    def pick_cache_first(r, constraints):  # inject a low-risk candidate ahead of the cited ones
+        if "cache:cart" not in r.get("tried", []):
+            return {"action": "clear_cache", "target": "cart", "params": {}, "rationale": "flush stale entries",
+                    "doc_id": "rb-redis-cache", "key": "clear_cache:cart"}
+        return real_pick(r, constraints)
+
+    monkeypatch.setattr(rem, "pick", lambda r, c: pick_cache_first(r, c) if "clear_cache:cart" not in r.get("tried", []) else real_pick(r, c))
+    asked = []
+    st = IncidentSession("redis_cache_failure", autonomy_level="auto_low_risk").run(lambda p: asked.append((p.get("kind"), p.get("action"))) or approve_all(p))
+    keys = [a["key"] for a in st["actions"]]
+    assert keys[0] == "clear_cache:cart" and ("action", "clear_cache") not in asked  # ran with no human prompt
+    assert any(a == "restart_service" or a == "failover_redis" for k, a in asked if k == "action")  # risky one asked
+    assert st["resolved"] and any(e["type"] == "hitl" and "auto-approved by policy" in e["summary"] for e in st["trace"])

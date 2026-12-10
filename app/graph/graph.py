@@ -15,6 +15,7 @@ from app.agents.remediation import remediation_node
 from app.agents.scribe import scribe_node
 from app.agents.triage import triage_node
 from app.graph.state import IncidentState
+from app.hitl import autonomy
 from app.tools import registry
 from app.tools.simclient import get_sim
 
@@ -51,11 +52,13 @@ class IncidentSession:
     """One incident run. stream() yields (node, update) pairs; pending holds the open interrupt, if any."""
 
     def __init__(self, scenario: str, report: str | None = None, faults: dict | None = None, seed: int = 7,
-                 load_scenario: bool = True):
+                 load_scenario: bool = True, autonomy_level: str | None = None):
         from shopsim.scenarios import SCENARIOS
         self.scenario = scenario
         self.report = report if report is not None else SCENARIOS[scenario].report
         self.faults = faults or {}
+        self.autonomy = autonomy_level
+        autonomy.set_level(autonomy_level)
         registry.set_faults(self.faults)
         if load_scenario:
             get_sim().load(scenario, seed)
@@ -70,6 +73,7 @@ class IncidentSession:
 
     def stream(self, resume=None) -> Iterator[tuple[str, dict]]:
         registry.set_faults(self.faults)
+        autonomy.set_level(self.autonomy)
         if not self.started:
             inp, self.started = self._input(), True
         else:
