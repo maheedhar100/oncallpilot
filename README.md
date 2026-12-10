@@ -1,118 +1,99 @@
 # OnCallPilot
 
-A multi-agent incident responder (LangGraph) with a Streamlit Incident Console, tested against **ShopSim**, a small
-simulated e-commerce stack with five incident scenarios and known ground truth.
+A multi-agent incident responder built on LangGraph, with a Streamlit console, tested against **ShopSim**, a simulated e-commerce stack with
+eight incident scenarios and known ground truth. Agents investigate, cite runbooks, and propose fixes that a human approves before anything changes.
 
-* **Agents:** Triage, Commander (hypothesis board + task DAG, deterministic scheduler, replans), Investigator,
-  Knowledge (flags source conflicts), Remediation (approve → execute → verify → replan), Scribe, and a Critic that checks the postmortem's claims
-  against evidence and citations (one send-back, then flagged).
-* **Tools:** alerts, metrics, logs, deploys, sandboxed analysis, hybrid-RAG knowledge search, approval-gated actions and
-  status updates, postmortem generation. Every call has timeouts, bounded retries and structured errors; `FAULT_INJECT` breaks tools on purpose.
-* **RAG:** Chroma default embeddings (ONNX, no torch) + BM25, fused with Reciprocal Rank Fusion; `[doc_id]` citations;
-  "insufficient guidance" below threshold.
-* Architecture: [docs/architecture.md](docs/architecture.md).
+```mermaid
+flowchart TD
+    U([On-call engineer<br/>Streamlit console / CLI]) -->|report, approvals, messages| T
+    T[Triage<br/>extract fields, active alerts<br/>interrupt if info missing] --> C
+    C{{Commander<br/>hypothesis board + task DAG<br/>deterministic scheduler<br/>replans}}
+    C -->|context, test_hypothesis| I[Investigator]
+    C -->|context, remediation_lookup| K[Knowledge<br/>flags source conflicts]
+    C -->|remediate| R[Remediation<br/>approve -> execute -> verify]
+    C -->|status_update, postmortem| S[Scribe]
+    I --> C
+    K --> C
+    R --> C
+    S --> C
+    C -->|review postmortem| CR[Critic<br/>claims vs evidence and citations]
+    CR -->|unsupported claims, once| C
+    I -->|query_metrics, query_logs,<br/>get_deploy_history, run_analysis| TR[(Tool registry<br/>timeouts, retries, structured errors,<br/>FAULT_INJECT, approval gate)]
+    K -->|search_knowledge| TR
+    R -->|execute_action - approval required| TR
+    S -->|post_status_update - approval required,<br/>generate_postmortem| TR
+    T -->|get_active_alerts| TR
+    TR --> SIM[ShopSim<br/>5 incident scenarios + ground truth]
+    TR --> RAG[Hybrid RAG<br/>BM25 + Chroma default embeddings<br/>fused with RRF, citations]
+    RAG --- KB[(13 KB docs<br/>runbooks, postmortems, SLOs)]
+    R -. interrupt: approve / reject / modify .-> U
+    S -. interrupt: approve status update .-> U
+    T -. interrupt: question .-> U
+    U -. free-text, e.g. "no restarts" .-> C
+```
 
-## Setup (Windows / PowerShell)
+Control flow, replan triggers and safety properties: [docs/architecture.md](docs/architecture.md).
 
+## Features
+* **Agents:** Triage, Commander, Investigator, Knowledge, Remediation, Scribe and Critic, coordinated through one LangGraph state.
+* **Planning and replanning:** a hypothesis board and task DAG with a deterministic scheduler; replans on refuted hypotheses, tool failures, failed verification, rejections and new requirements; read-only work fans out in parallel.
+* **RAG:** BM25 + Chroma default embeddings (no torch) fused with RRF, `[doc_id]` citations, stale-source conflict flags, "insufficient guidance" below threshold.
+* **Tools:** alerts, metrics, logs, deploys, service graph, sandboxed analysis, approval-gated actions and status updates, tickets, postmortems (Markdown + DOCX); timeouts, retries, structured errors and fault injection.
+* **Human in the loop:** approve, modify or reject every action; autonomy levels (`suggest_only`, `approve_each`, `auto_low_risk`) enforced in code.
+* **Critic:** checks postmortem claims against evidence and citations; one send-back, then flagged.
+* **Evaluation:** 10 scripted cases against a fixed pipeline and a single-call chatbot, ablations and a retrieval eval.
+
+## Requirements and setup
+Python 3.12 or newer (developed on 3.14) and, for real-model runs, a Groq API key. Windows / PowerShell:
 ```powershell
 python -m venv .venv
 .\run.ps1 setup                 # pip install -r requirements.txt
-copy .env.example .env          # then set GROQ_API_KEY (or set LLM_MODEL=fake for no key)
+copy .env.example .env          # set GROQ_API_KEY and LLM_MODEL (default groq:openai/gpt-oss-120b)
 ```
-
-The first run downloads Chroma's ONNX MiniLM model (~80 MB) once.
-`LLM_MODEL` is any LangChain `init_chat_model` string; default `groq:openai/gpt-oss-120b`. `LLM_MODEL=fake` is a
-scripted, deterministic path that needs no network or key (the agents' decisions are evidence-scored in code, so the same incidents resolve).
+The first run downloads Chroma's ONNX embedding model (~80 MB).
 
 ## Run
-
 ```powershell
-.\run.ps1 ui                    # Streamlit console (in-process ShopSim)
-.\run.ps1 all                   # ShopSim API on :8001 in a second window + console pointed at it
-.\run.ps1 shopsim               # just the API:  python -m uvicorn shopsim.main:app --port 8001
-.\run.ps1 cli bad_deploy        # headless run, auto-approves  (python -m app.cli --scenario bad_deploy --llm fake)
-.\run.ps1 test                  # python -m pytest -q
-.\run.ps1 eval                  # python -m eval.run_eval
+.\run.ps1 index                 # build the knowledge index (optional warm-up)
+.\run.ps1 all                   # ShopSim API on :8001 + console; open http://localhost:8501
 ```
+`.\run.ps1 ui` runs the console with an in-process ShopSim. Set `LLM_MODEL=fake` (or type `fake` in the sidebar) for a no-key, no-network run
+with the same decisions and scripted prose.
 
-## Docker (not tested)
+## Reproduce
+* **Demo scenarios:** pick one in the sidebar or `.\run.ps1 cli bad_deploy`; scenario guide in [docs/details.md](docs/details.md), 8-minute walkthrough in [docs/demo_script.md](docs/demo_script.md).
+* **Evaluation:** `python -m eval.run_eval` (use `--llm fake,env`; a full real-model run spends most of a day's free-tier tokens).
+* **Tests:** `python -m pytest -q`.
 
-`Dockerfile` and `docker-compose.yml` start ShopSim and the console as two services (`docker compose up --build`, console on
-http://localhost:8501, `.env` passed in, `data/` and `outputs/` mounted). They were written but **never built or run**: the tested path is the
-local venv above. Expect to debug them if you use them.
+## Results
+Last valid real-model run (`groq:openai/gpt-oss-120b`, 10 cases, before the Critic was added):
 
-## Reproduce the scenarios
+| System | RCA accuracy | Correct remediation | Avg steps |
+|---|---|---|---|
+| OnCallPilot | 100% | 100% | 9.1 |
+| Fixed pipeline | 80% | 60% | 7.8 |
+| Chatbot | 50% | 50% | 1.0 |
 
-Pick one in the console sidebar (or `python -m app.cli --scenario <name>`):
+Caveat: scenarios, KB and baselines were written together with the agents, so this is a smoke test, not evidence of real-world accuracy.
+Ablations, retrieval eval and traces: [docs/evaluation.md](docs/evaluation.md).
 
-| Scenario | What to look for |
-|---|---|
-| `bad_deploy` | Rollback (or kill-switch flag) fixes it. Re-run with the `query_logs` fault set to `error` to see a `tool_failure` replan. |
-| `db_pool_exhaustion` | `report-exporter` holds 182/200 connections. Restarting checkout makes it worse; the runbook says don't. Reject the pause and type "restart checkout" to see the `verification_failed` path. |
-| `payment_gateway_outage` | The old runbook says fail over to `legacy-gw` (decommissioned); the newer postmortem says set `payments.provider=zenpay`. The Sources tab flags the conflict. |
-| `redis_cache_failure` | Two valid fixes. Send "no restarts, we're at peak" when asked to approve the restart and watch the `requirement_changed` replan to `failover_redis`. |
-| `red_herring_deploy` | A config-only deploy 12 min ago; the latency onset predates it. The deploy hypothesis is refuted; the scraper-bot burst is found. |
+## Project structure
+* `app/agents/`: the seven agents and their prompts
+* `app/graph/`: LangGraph wiring, state, scheduler and trace events
+* `app/tools/`: tool registry and tools
+* `app/rag/`: chunking, Chroma index and hybrid retriever
+* `app/hitl/`: approvals and autonomy levels
+* `shopsim/`: FastAPI incident simulator and scenarios
+* `kb/`: runbooks, internal and public postmortems, SLOs
+* `ui/`: Streamlit console
+* `eval/`: evaluation harness and results
+* `tests/`: pytest suite
+* `docs/`: architecture, agents, evaluation, details, demo script, report assets
 
-Toggle **Use vague report** to see Triage interrupt for missing information.
-
-## Autonomy levels
-
-Chosen in the console sidebar (or `--autonomy`, or `AUTONOMY_LEVEL`), enforced in code in `app/hitl/autonomy.py` and re-checked by the tool
-registry on every write, so a prompt or an agent bug cannot bypass them:
-
-| Level | Behaviour |
-|---|---|
-| `suggest_only` | read-only tools only; the agent proposes the action and drafts the status update, nothing is executed or posted |
-| `approve_each` (default) | every action and status update needs a human approval |
-| `auto_low_risk` | read-only tools and `clear_cache` run without asking; everything else still asks |
-
-## Evaluation
-
-```powershell
-python -m eval.run_eval --llm fake,env      # writes eval/results.md and eval/results_chart.png
-```
-
-Ten scripted cases (happy path, vague input, tool failure, conflicting info, mid-run "no restarts", human rejects the first fix,
-red herring, older-deploy-is-culprit, legitimate flash-sale traffic, a different DB connection hog) run through three systems:
-the full agent system, a **fixed pipeline** (same tools and KB, hard-coded steps, no replanning) and a **single-call chatbot** (no tools/RAG).
-Latest valid real-model run (`groq:openai/gpt-oss-120b`, made before the Critic was added, which adds ~1 step per case):
-
-| System | RCA accuracy | Correct remediation | Cases with a harmful action | Avg steps | Avg replans | Avg HITL |
-|---|---|---|---|---|---|---|
-| OnCallPilot | 100% | 100% | 0 | 9.1 | 0.7 | 2.3 |
-| Fixed pipeline | 80% | 60% | 2 | 7.8 | 0.0 | 1.0 |
-| Chatbot | 50% | 50% | 4 | 1.0 | 0.0 | 0.0 |
-
-![chart](eval/results_chart.png)
-
-Ablations (full agent minus one component, deterministic `fake` LLM) are in `eval/results.md`: removing RAG drops correct remediation to 0%
-(the agent escalates), removing replanning drops it to 50%, removing conflict resolution or parallel fan-out changed nothing on these cases
-(the newer postmortem happens to rank first in retrieval, and fan-out only saves latency).
-
-Caveats: the scenarios, KB and pipeline rules were authored together with the agents, so this is a smoke test, not evidence of real-world
-accuracy; the chatbot is judged by keywords; each number is one run. In `fake` mode the chatbot is a scripted strawman, so only the
-real-model numbers are a meaningful comparison.
-
-### Retrieval
-
-`python -m eval.retrieval_eval` compares dense-only, BM25-only and RRF-hybrid retrieval on 20 labelled queries (recall@5 and MRR; no
-reranker, no torch): see [eval/retrieval_results.md](eval/retrieval_results.md). All three are near the ceiling on this small set;
-treat differences of a query or two as noise.
-
-## Layout
-
-`shopsim/` simulator · `app/tools/` registry + tools · `app/rag/` index/retriever · `kb/` documents ·
-`app/agents/`, `app/graph/` LangGraph · `ui/` console · `eval/` harness · `tests/` pytest.
+More docs: [architecture](docs/architecture.md) · [agents](docs/agents.md) · [evaluation](docs/evaluation.md) · [details](docs/details.md) · [demo script](docs/demo_script.md)
 
 ## Acknowledgements
-
-* **[danluu/post-mortems](https://github.com/danluu/post-mortems)**: a community-curated list of public incident postmortems. `scripts/fetch_public_postmortems.py`
-  downloads its README and splits it into one KB document per entry (company, category, short summary, source URL; `authority: public`).
-  These are the lowest-priority source: retrieval halves their score, conflict resolution never prefers them over an internal doc, they only
-  appear as clearly labelled "related public incidents" context (with the original source URL) above a similarity floor, and never drive an action.
-  All credit for the collection belongs to Dan Luu and the repository's contributors; the original articles belong to their authors.
-  Re-fetch with `python scripts/fetch_public_postmortems.py --rebuild-index`.
-* Built with [LangGraph](https://github.com/langchain-ai/langgraph), [LangChain](https://github.com/langchain-ai/langchain), [Chroma](https://github.com/chroma-core/chroma)
-  (default ONNX embeddings), [rank_bm25](https://github.com/dorianbrown/rank_bm25), [FastAPI](https://fastapi.tiangolo.com/),
-  [Streamlit](https://streamlit.io/), [python-docx](https://github.com/python-openxml/python-docx) and Groq-hosted models.
-* The agent docs are in [docs/agents.md](docs/agents.md); an 8-minute walkthrough is in [docs/demo_script.md](docs/demo_script.md).
+[LangGraph](https://github.com/langchain-ai/langgraph) and [LangChain](https://github.com/langchain-ai/langchain) for orchestration,
+[ChromaDB](https://github.com/chroma-core/chroma) and [rank_bm25](https://github.com/dorianbrown/rank_bm25) for retrieval,
+[Groq](https://groq.com/) and the gpt-oss models for inference, [Streamlit](https://streamlit.io/) and [FastAPI](https://fastapi.tiangolo.com/),
+and [danluu/post-mortems](https://github.com/danluu/post-mortems) for the public postmortem collection (credit to Dan Luu and its contributors).
