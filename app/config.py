@@ -23,6 +23,10 @@ def llm_model() -> str:
     return os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL).strip() or DEFAULT_LLM_MODEL
 
 
+def tickets_db() -> Path:
+    return Path(os.getenv("TICKETS_DB") or (DATA_DIR / "tickets.db"))
+
+
 def shopsim_url() -> str | None:
     return os.getenv("SHOPSIM_URL") or None
 

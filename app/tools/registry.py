@@ -81,7 +81,7 @@ def _ensure_loaded():
     global _LOADED
     if not _LOADED:
         _LOADED = True
-        from app.tools import actions, analysis, comms, knowledge, postmortem, telemetry  # noqa: F401
+        from app.tools import actions, analysis, comms, knowledge, postmortem, telemetry, tickets  # noqa: F401
 
 
 def call(name: str, args: dict | None = None, approval: dict | None = None) -> dict:

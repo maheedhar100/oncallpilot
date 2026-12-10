@@ -93,3 +93,15 @@ def test_public_postmortems_cited_with_url_as_context_only():
     assert any("Related public incidents" in m["content"] and pub[0]["source_url"] in m["content"]
                for m in st["messages"] if m.get("agent") == "knowledge")
     assert [a["key"] for a in st["actions"]] == ["pause_job:report-exporter"]  # public docs never drive the action
+
+
+def test_triage_uses_service_graph_and_scribe_creates_tickets():
+    s = IncidentSession("db_pool_exhaustion")
+    st = s.run(approve_all)
+    inc = st["incident"]
+    assert inc["suspected_origin"] == "orders-db" and {"orders-db", "checkout", "web"} <= set(inc["affected_services"])
+    assert any(e["agent"] == "triage" and e.get("tool") == "get_service_graph" for e in st["trace"])
+    from app.tools.tickets import list_tickets
+    rows = list_tickets(s.incident_id)
+    assert rows and len(rows) == len(st["tickets"]) and all(r["ref"] in st["postmortem"] for r in rows)
+    assert not any(e.get("tool") == "create_ticket" and e["agent"] != "scribe" for e in st["trace"])

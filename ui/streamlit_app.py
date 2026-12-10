@@ -210,6 +210,10 @@ with tabs[4]:
 with tabs[5]:
     for su in S.get("status_updates") or []:
         st.info(f"Posted status update: {su['message']}")
+    if S.get("tickets"):
+        st.markdown("**Follow-up tickets created by the Scribe**")
+        st.dataframe(pd.DataFrame([{k: t[k] for k in ("ref", "title", "priority", "owner", "status")} for t in S["tickets"]]),
+                     hide_index=True, width="stretch")
     if S.get("postmortem"):
         st.download_button("Download postmortem.md", S["postmortem"], file_name=f"{sess.incident_id}.md")
         st.markdown(S["postmortem"])

@@ -46,6 +46,40 @@ def extract(text: str, tr: Tracer) -> dict:
     return out
 
 
+def infer_affected(alerts: list[dict], graph: dict | None) -> tuple[list[str], str | None]:
+    """Affected = alerting services + everything upstream of them. Origin = the alerting service whose own
+    dependencies are not alerting (the deepest alerting node), ties broken by alert severity."""
+    if not alerts or not graph:
+        return sorted({a["service"] for a in alerts}), None
+    deps, callers = graph["dependencies"], graph["callers"]
+    alerting = {a["service"] for a in alerts}
+
+    def up(s):
+        seen, stack = set(), list(callers.get(s, []))
+        while stack:
+            n = stack.pop()
+            if n not in seen:
+                seen.add(n)
+                stack.extend(callers.get(n, []))
+        return seen
+
+    def down(s):
+        seen, stack = set(), list(deps.get(s, []))
+        while stack:
+            n = stack.pop()
+            if n not in seen:
+                seen.add(n)
+                stack.extend(deps.get(n, []))
+        return seen
+    affected = set(alerting)
+    for s in alerting:
+        affected |= up(s)
+    roots = [s for s in alerting if not (down(s) & alerting)]
+    sev = {"critical": 0, "high": 1, "warning": 2}
+    roots.sort(key=lambda s: min(sev.get(a["severity"], 9) for a in alerts if a["service"] == s))
+    return sorted(affected), (roots[0] if roots else None)
+
+
 def triage_node(state: dict) -> dict:
     tr = Tracer("triage")
     report = state.get("report", "")
@@ -69,14 +103,25 @@ def triage_node(state: dict) -> dict:
         ranked = sorted(alerts, key=lambda a: (SEV_ORDER.get(a.get("severity"), 9),
                                                0 if a["service"] == fields.get("service") else 1))
         primary = ranked[0]
+    g = tr.tool("get_service_graph")
+    graph = g["data"] if g["ok"] else None
+    affected, origin = infer_affected(alerts, graph)
+    if not fields.get("service") and origin:
+        fields["service"] = origin
+        tr.decision(f"service not stated in report; inferred origin '{origin}' from alerts + dependency graph")
     severity = fields.get("severity") or ("SEV2" if primary and primary.get("severity") == "critical" else "SEV3")
     incident = {"service": fields.get("service") or (primary or {}).get("service"), "symptom": fields.get("symptom"),
                 "severity": severity, "primary_alert": primary, "alerts": alerts,
+                "affected_services": affected, "suspected_origin": origin,
                 "title": (primary or {}).get("summary") or report[:80]}
+    if affected:
+        tr.decision(f"affected services (alerting + callers in blast radius): {affected}; suspected origin: {origin}")
     tr.decision(f"triaged: service={incident['service']} symptom={incident['symptom']} severity={severity}; "
                 f"{len(alerts)} active alert(s); primary={primary['id'] if primary else None}")
     alert_txt = ", ".join(f"{a['id']} {a['summary']} [{a['severity']}]" for a in alerts) or "none"
     messages.append(msg("triage", f"**Triage** — {severity}. Affected: `{incident['service']}` ({incident['symptom'] or 'unspecified'}). "
-                                  f"Active alerts: {alert_txt}."))
+                                  f"Active alerts: {alert_txt}."
+                                  + (f" Blast radius via service graph: {', '.join(f'`{s}`' for s in affected)}"
+                                     f"{'; likely origin `' + origin + '`' if origin else ''}." if affected else "")))
     return {"report": report, "incident": incident, "hitl_count": hitl, "trace": tr.events, "messages": messages,
             "phase": "investigating", "steps": 1}

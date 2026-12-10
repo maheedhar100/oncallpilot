@@ -52,3 +52,22 @@ def test_sandbox_blocks_escape():
         assert not res["ok"] and res["error"]["type"] in ("sandbox_violation", "bad_request")
     ok = registry.call("run_analysis", {"code": "import statistics\nresult = statistics.mean(data)", "data": [1, 2, 3]})
     assert ok["ok"] and ok["data"]["result"] == 2
+
+
+def test_get_service_graph_blast_radius():
+    res = registry.call("get_service_graph", {"service": "orders-db"})
+    assert res["ok"]
+    d = res["data"]
+    assert {"checkout", "inventory", "payments", "web"} <= set(d["upstream"]) and d["downstream"] == []
+    assert registry.call("get_service_graph", {"service": "nope"})["error"]["type"] == "not_found"
+
+
+def test_create_ticket_is_ungated_and_idempotent():
+    spec = registry.specs()["create_ticket"]
+    assert not spec.approval_required
+    a = registry.call("create_ticket", {"incident_id": "INC-T1", "title": "Add alert"})
+    b = registry.call("create_ticket", {"incident_id": "INC-T1", "title": "Add alert"})
+    assert a["ok"] and b["ok"] and a["data"]["ref"] == b["data"]["ref"]
+    assert registry.call("create_ticket", {"incident_id": "INC-T1", "title": "x", "priority": "P9"})["error"]["type"] == "bad_request"
+    from app.tools.tickets import list_tickets
+    assert len(list_tickets("INC-T1")) == 1

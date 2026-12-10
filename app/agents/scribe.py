@@ -77,14 +77,24 @@ def postmortem(state: dict, task: dict, tr: Tracer) -> dict:
         items.append("Investigate observability tool failures during the incident")
     items.append("Add an alert or dashboard panel that would have pinpointed the cause sooner")
     srcs = sorted({s["doc_id"] for s in state.get("sources", [])})
+    tickets = []
+    for i, item in enumerate(items):
+        tk = tr.tool("create_ticket", {"incident_id": state["incident_id"], "title": item,
+                                       "description": f"From postmortem of {state['incident_id']}: {inc.get('title', '')}",
+                                       "priority": "P2" if i == 0 else "P3"})
+        if tk["ok"]:
+            tickets.append(tk["data"])
+    refs = {t["title"]: t["ref"] for t in tickets}
+    items = [f"{it} ({refs[it]})" if it in refs else it for it in items]
     r = tr.tool("generate_postmortem", {
         "incident_id": state["incident_id"], "title": inc.get("title", ""), "summary": summary, "impact": impact,
         "root_cause": f"{rc.get('title', 'Undetermined')} (`{rc.get('id', '?')}`)", "timeline": timeline,
         "actions_taken": f["actions"], "evidence": rc.get("evidence", []), "action_items": items, "sources": srcs,
         "lessons": lessons})
     md = r["data"]["markdown"] if r["ok"] else ""
-    return {"status": "done" if r["ok"] else "failed", "data": {"markdown": md}, "hitl": 0,
-            "message": f"**Scribe** — postmortem drafted ({len(md.splitlines())} lines). See the Postmortem tab."}
+    return {"status": "done" if r["ok"] else "failed", "data": {"markdown": md, "tickets": tickets}, "hitl": 0,
+            "message": f"**Scribe** — postmortem drafted ({len(md.splitlines())} lines); created {len(tickets)} follow-up "
+                       f"ticket(s): {', '.join(t['ref'] for t in tickets) or 'none'}. See the Postmortem tab."}
 
 
 def scribe_node(state: dict) -> dict:
