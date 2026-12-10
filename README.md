@@ -1,0 +1,73 @@
+# OnCallPilot
+
+A multi-agent incident responder (LangGraph) with a Streamlit Incident Console, tested against **ShopSim**, a small
+simulated e-commerce stack with five incident scenarios and known ground truth.
+
+* **Agents:** Triage, Commander (hypothesis board + task DAG, deterministic scheduler, replans), Investigator,
+  Knowledge (flags source conflicts), Remediation (approve → execute → verify → replan), Scribe.
+* **Tools:** alerts, metrics, logs, deploys, sandboxed analysis, hybrid-RAG knowledge search, approval-gated actions and
+  status updates, postmortem generation. Every call has timeouts, bounded retries and structured errors; `FAULT_INJECT` breaks tools on purpose.
+* **RAG:** Chroma default embeddings (ONNX, no torch) + BM25, fused with Reciprocal Rank Fusion; `[doc_id]` citations;
+  "insufficient guidance" below threshold.
+* Architecture: [docs/architecture.md](docs/architecture.md).
+
+## Setup (Windows / PowerShell)
+
+```powershell
+python -m venv .venv
+.\run.ps1 setup                 # pip install -r requirements.txt
+copy .env.example .env          # then set GROQ_API_KEY (or set LLM_MODEL=fake for no key)
+```
+
+The first run downloads Chroma's ONNX MiniLM model (~80 MB) once.
+`LLM_MODEL` is any LangChain `init_chat_model` string; default `groq:openai/gpt-oss-120b`. `LLM_MODEL=fake` is a
+scripted, deterministic path that needs no network or key (the agents' decisions are evidence-scored in code, so the same incidents resolve).
+
+## Run
+
+```powershell
+.\run.ps1 ui                    # Streamlit console (in-process ShopSim)
+.\run.ps1 all                   # ShopSim API on :8001 in a second window + console pointed at it
+.\run.ps1 shopsim               # just the API:  python -m uvicorn shopsim.main:app --port 8001
+.\run.ps1 cli bad_deploy        # headless run, auto-approves  (python -m app.cli --scenario bad_deploy --llm fake)
+.\run.ps1 test                  # python -m pytest -q
+.\run.ps1 eval                  # python -m eval.run_eval
+```
+
+## Reproduce the scenarios
+
+Pick one in the console sidebar (or `python -m app.cli --scenario <name>`):
+
+| Scenario | What to look for |
+|---|---|
+| `bad_deploy` | Rollback (or kill-switch flag) fixes it. Re-run with the `query_logs` fault set to `error` to see a `tool_failure` replan. |
+| `db_pool_exhaustion` | `report-exporter` holds 182/200 connections. Restarting checkout makes it worse; the runbook says don't. Reject the pause and type "restart checkout" to see the `verification_failed` path. |
+| `payment_gateway_outage` | The old runbook says fail over to `legacy-gw` (decommissioned); the newer postmortem says set `payments.provider=zenpay`. The Sources tab flags the conflict. |
+| `redis_cache_failure` | Two valid fixes. Send "no restarts, we're at peak" when asked to approve the restart and watch the `requirement_changed` replan to `failover_redis`. |
+| `red_herring_deploy` | A config-only deploy 12 min ago; the latency onset predates it. The deploy hypothesis is refuted; the scraper-bot burst is found. |
+
+Toggle **Use vague report** to see Triage interrupt for missing information.
+
+## Evaluation
+
+```powershell
+python -m eval.run_eval --llm fake,env      # writes eval/results.md and eval/results_chart.png
+```
+
+Seven scripted cases (happy path, vague input, tool failure, conflicting info, mid-run "no restarts", human rejects the first fix, red herring) against a
+single-LLM-call chatbot baseline with no tools or RAG. Latest real-model run (`groq:openai/gpt-oss-120b`):
+
+| System | RCA accuracy | Correct remediation | Avg steps | Avg replans | Avg HITL |
+|---|---|---|---|---|---|
+| OnCallPilot | 100% | 100% | 8.6 | 0.6 | 2.4 |
+| Chatbot baseline | 57% | 29% | 1 | 0 | 0 |
+
+![chart](eval/results_chart.png)
+
+Caveats: the scenarios and KB were authored together with the agents, 7 cases is a smoke test, and the chatbot is judged by keywords.
+In `fake` mode the chatbot is a scripted strawman (0%), so only the real-model numbers are a meaningful comparison.
+
+## Layout
+
+`shopsim/` simulator · `app/tools/` registry + tools · `app/rag/` index/retriever · `kb/` documents ·
+`app/agents/`, `app/graph/` LangGraph · `ui/` console · `eval/` harness · `tests/` pytest.
