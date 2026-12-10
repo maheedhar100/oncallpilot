@@ -10,7 +10,7 @@ os.environ["LLM_MODEL"] = "fake"
 os.environ.pop("SHOPSIM_URL", None)
 os.environ.pop("FAULT_INJECT", None)
 os.environ["TICKETS_DB"] = str(Path(__import__("tempfile").mkdtemp()) / "tickets.db")
-os.environ["COMMS_LOG_DIR"] = ""
+os.environ.pop("SLACK_WEBHOOK_URL", None)
 
 
 @pytest.fixture(autouse=True)

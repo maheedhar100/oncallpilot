@@ -40,8 +40,11 @@ def status_update(state: dict, task: dict, tr: Tracer) -> dict:
         text = d["message"]
     r = tr.tool("post_status_update", {"incident_id": state["incident_id"], "status": "resolved" if f["resolved"] else "mitigating",
                                        "message": text}, approval={"approved": True, "approver": "human"})
-    return {"status": "done" if r["ok"] else "failed", "data": {"posted": r["ok"], "message": text}, "hitl": hitl,
-            "message": f"**Scribe** — status update {'posted' if r['ok'] else 'FAILED to post'}:\n> {text}"}
+    slack = (r["data"] or {}).get("slack", {}) if r["ok"] else {}
+    note = ("" if not slack.get("enabled") else " (also sent to Slack)" if slack.get("sent")
+            else f" (Slack post FAILED: {slack.get('error')}; comms log written)")
+    return {"status": "done" if r["ok"] else "failed", "data": {"posted": r["ok"], "message": text, "slack": slack}, "hitl": hitl,
+            "message": f"**Scribe** — status update {'posted' + note if r['ok'] else 'FAILED to post'}:\n> {text}"}
 
 
 def postmortem(state: dict, task: dict, tr: Tracer) -> dict:
