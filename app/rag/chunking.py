@@ -49,7 +49,8 @@ def chunk_doc(doc: dict) -> list[dict]:
         chunks.append({"id": f"{doc['doc_id']}#{i}", "doc_id": doc["doc_id"], "title": doc.get("title", ""),
                        "section": heading, "text": f"{doc.get('title', '')}\n{text}",
                        "type": doc.get("type", ""), "last_reviewed": doc.get("last_reviewed") or "",
-                       "stale": doc["stale"], "services": ",".join(map(str, doc.get("services", [])))})
+                       "stale": doc["stale"], "services": ",".join(map(str, doc.get("services") or [])),
+                       "authority": doc.get("authority", "internal"), "source_url": doc.get("source_url", "")})
     return chunks
 
 
@@ -60,5 +61,5 @@ def all_chunks(docs: dict[str, dict]) -> list[dict]:
 def corpus_hash(chunks: list[dict]) -> str:
     h = hashlib.sha256()
     for c in chunks:
-        h.update(c["id"].encode()); h.update(c["text"].encode())
+        h.update(c["id"].encode()); h.update(c["text"].encode()); h.update(c["authority"].encode())
     return h.hexdigest()[:16]

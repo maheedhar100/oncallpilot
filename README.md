@@ -79,3 +79,12 @@ real-model numbers are a meaningful comparison.
 
 `shopsim/` simulator · `app/tools/` registry + tools · `app/rag/` index/retriever · `kb/` documents ·
 `app/agents/`, `app/graph/` LangGraph · `ui/` console · `eval/` harness · `tests/` pytest.
+
+## Acknowledgements
+
+* **[danluu/post-mortems](https://github.com/danluu/post-mortems)**: a community-curated list of public incident postmortems. `scripts/fetch_public_postmortems.py`
+  downloads its README and splits it into one KB document per entry (company, category, short summary, source URL; `authority: public`).
+  These are the lowest-priority source: retrieval halves their score, conflict resolution never prefers them over an internal doc, they only
+  appear as clearly labelled "related public incidents" context (with the original source URL) above a similarity floor, and never drive an action.
+  All credit for the collection belongs to Dan Luu and the repository's contributors; the original articles belong to their authors.
+  Re-fetch with `python scripts/fetch_public_postmortems.py --rebuild-index`.

@@ -6,6 +6,12 @@ from app.agents import prompts
 from app.graph.events import Tracer, msg
 
 CONFLICT_MIN_AGE_GAP_DAYS = 180
+PUBLIC_MIN_SIM = 0.40
+AUTHORITY_RANK = {"internal": 0, "public": 1}  # lower wins; public sources never beat internal ones
+
+
+def _auth(ret, doc_id: str) -> int:
+    return AUTHORITY_RANK.get(ret.doc(doc_id).get("authority", "internal"), 0)
 
 
 def _query_for(h: dict) -> str:
@@ -40,23 +46,29 @@ def _render(v, params: dict):
 
 def _source(hit: dict, used_for: str) -> dict:
     return {k: hit.get(k) for k in ("doc_id", "chunk_id", "title", "section", "type", "last_reviewed", "stale", "rrf",
-                                    "bm25", "vec_sim")} | {"used_for": used_for}
+                                    "bm25", "vec_sim", "authority", "source_url")} | {"used_for": used_for}
 
 
 def context_search(state: dict, task: dict, tr: Tracer) -> dict:
     inc = state["incident"]
     a = inc.get("primary_alert") or {}
     q = f"{a.get('summary', '')} {inc.get('service') or ''} {inc.get('symptom') or ''} diagnosis"
-    r = tr.tool("search_knowledge", {"query": q, "k": 4})
+    r = tr.tool("search_knowledge", {"query": q, "k": 40})
     if not r["ok"]:
         return {"status": "failed", "data": {}, "message": "**Knowledge** — search failed; continuing without KB context."}
-    hits = r["data"]["hits"]
     if r["data"]["insufficient"]:
         return {"status": "done", "data": {"sources": []},
                 "message": "**Knowledge** — insufficient guidance in the knowledge base for this symptom."}
-    srcs = [_source(h, "context") for h in hits]
-    cites = ", ".join(f"[{h['doc_id']}] {h['section']}" for h in hits[:3])
-    return {"status": "done", "data": {"sources": srcs}, "message": f"**Knowledge** — relevant docs: {cites}"}
+    internal = [h for h in r["data"]["hits"] if h.get("authority") != "public"][:4]
+    public = [h for h in r["data"]["hits"] if h.get("authority") == "public"
+              and (h.get("vec_sim") or 0) >= PUBLIC_MIN_SIM][:2]  # lowest-priority context, only if actually related
+    srcs = [_source(h, "context") for h in internal] + [_source(h, "public_context") for h in public]
+    cites = ", ".join(f"[{h['doc_id']}] {h['section']}" for h in internal[:3])
+    msg_txt = f"**Knowledge** — relevant docs: {cites}"
+    if public:
+        msg_txt += ("\n\nRelated public incidents (lowest-priority context, not runbooks): " +
+                    "; ".join(f"{h['title'].split(': ', 1)[-1]} — {h['source_url']} [{h['doc_id']}]" for h in public))
+    return {"status": "done", "data": {"sources": srcs}, "message": msg_txt}
 
 
 def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
@@ -104,7 +116,7 @@ def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
             gap = abs((da.get("age_days") or 0) - (db.get("age_days") or 0))
             if gap < CONFLICT_MIN_AGE_GAP_DAYS and not (da["stale"] or db["stale"]):
                 continue
-            newer, older = (a, b) if (da.get("age_days") or 0) < (db.get("age_days") or 0) else (b, a)
+            newer, older = sorted([a, b], key=lambda d: (_auth(ret, d), ret.doc(d).get("age_days") or 0))
             superseded_docs.add(older)
             conflicts.append({"hypothesis": h["id"], "docs": [newer, older], "preferred": newer, "rejected": older,
                               "detail": f"[{older}] recommends {sorted(ka if older == a else kb)} but newer "
@@ -114,7 +126,7 @@ def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
                                         + f"; [{newer}] last reviewed {ret.doc(newer)['last_reviewed']}"})
             tr.decision(f"SOURCE CONFLICT: {conflicts[-1]['detail']} -> prefer [{newer}]")
     # order: non-superseded first, newest doc first, preserve within-doc order; dedupe by action:target
-    ordered_docs = sorted(per_doc, key=lambda d: (d in superseded_docs, ret.doc(d).get("age_days") or 0))
+    ordered_docs = sorted(per_doc, key=lambda d: (d in superseded_docs, _auth(ret, d), ret.doc(d).get("age_days") or 0))
     if "no_conflict" in config.ablations():  # naive: trust whatever ranked first in retrieval
         ordered_docs = [d for d in doc_order if d in per_doc]
     cands, seen = [], set()
@@ -136,9 +148,14 @@ def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
     fb = ("Recommended: " + "; then ".join(fb_lines) if fb_lines else "No matching remediation in retrieved docs.")
     if conflicts:
         fb += " Conflict: " + " ".join(f"{c['detail']}; preferring the newer source ({c['reason']})." for c in conflicts)
+    pub = [hit for hit in res["hits"] if hit.get("authority") == "public"][:2]
+    if pub:
+        fb += " Related public incidents (lowest-priority context, not runbooks): " + "; ".join(
+            f"{h_['title'].split(': ', 1)[-1]} {h_['source_url']} [{h_['doc_id']}]" for h_ in pub) + "."
     if avoid:
         fb += " Avoid: " + ", ".join(f"{a} [{', '.join(avoid_src[a])}]" for a in sorted(avoid)) + "."
-    ctx = "\n\n".join(f"[{hit['doc_id']}] (last_reviewed {hit['last_reviewed']}{', STALE' if hit['stale'] else ''}) "
+    ctx = "\n\n".join(f"[{hit['doc_id']}] ({'PUBLIC, lowest priority, source ' + hit['source_url'] if hit.get('authority') == 'public' else 'internal'}; "
+                      f"last_reviewed {hit['last_reviewed']}{', STALE' if hit['stale'] else ''}) "
                       f"{hit['text'][:700]}" for hit in res["hits"][:5])
     text, meta = llm.complete(prompts.KNOWLEDGE, f"Hypothesis: {h['title']}\nCandidate actions: {fb}\n\nDocuments:\n{ctx}", fb)
     tr.llm("guidance synthesis", meta)

@@ -16,7 +16,7 @@ numbers and timestamps. Do not invent evidence."""
 
 KNOWLEDGE = """You are the Knowledge agent. Summarise the remediation guidance from the retrieved documents in 2-4
 sentences. Cite every claim with the document id in square brackets, e.g. [rb-checkout-errors]. If sources
-conflict, say so explicitly and say which one is newer. Only use the provided documents."""
+conflict, say so explicitly and say which one is newer. Only use the provided documents. Documents marked PUBLIC are lowest priority: never prefer them over internal documents, and when you cite one include its source URL."""
 
 SCRIBE_STATUS = """You are the Scribe agent. Write a concise internal status update (max 80 words) using the template:
 what is affected, since when, what was done, current state, next update. No speculation beyond the facts given."""

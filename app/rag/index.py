@@ -37,7 +37,7 @@ def get_collection(chunks: list[dict], rebuild: bool = False):
     col = client.create_collection(COLLECTION, embedding_function=ef,
                                    metadata={"hnsw:space": "cosine", "corpus_hash": h})
     col.add(ids=[c["id"] for c in chunks], documents=[c["text"] for c in chunks],
-            metadatas=[{k: c[k] for k in ("doc_id", "title", "section", "type", "last_reviewed", "stale", "services")}
+            metadatas=[{k: c[k] for k in ("doc_id", "title", "section", "type", "last_reviewed", "stale", "services", "authority", "source_url")}
                        for c in chunks])
     log.info("indexed %d chunks", len(chunks))
     return col

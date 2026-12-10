@@ -1,0 +1,15 @@
+---
+doc_id: pub-cloudflare-708423
+title: "Public postmortem: Cloudflare (Uncategorized)"
+type: postmortem
+authority: public
+company: "Cloudflare"
+category: "Uncategorized"
+source_url: https://web.archive.org/web/20211006055154/https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/
+services: []
+---
+# Cloudflare — Uncategorized
+
+A CPU exhaustion was caused by a single WAF rule that contained a poorly written regular expression that ended up creating excessive backtracking. This rule was deployed quickly to production and a series of events lead to a global 27 minutes downtime of the Cloudflare services.
+
+Source: https://web.archive.org/web/20211006055154/https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/

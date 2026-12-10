@@ -15,6 +15,7 @@ from app.rag.chunking import all_chunks, load_docs
 
 log = logging.getLogger(__name__)
 RRF_K = 60
+PUBLIC_WEIGHT = 0.5  # public postmortems are the lowest-priority source: their fused score is halved
 STOP = set("a an the to of and or in on for is are was be with how what do does i we it this that my our at by "
            "from as if when why can should".split())
 
@@ -69,6 +70,9 @@ class Retriever:
                     info[cid]["vec_rank"] = r + 1
             except Exception as e:
                 log.warning("vector query failed: %s", e)
+        for cid in fused:
+            if self.by_id[cid].get("authority") == "public":
+                fused[cid] *= PUBLIC_WEIGHT
         best_bm25 = float(max(scores)) if len(scores) else 0.0
         sim_ok = best_sim is not None and best_sim >= config.RAG_MIN_SIMILARITY
         bm_ok = best_bm25 >= config.RAG_MIN_BM25
@@ -79,6 +83,7 @@ class Retriever:
             d = self.docs[c["doc_id"]]
             hits.append({"doc_id": c["doc_id"], "chunk_id": cid, "title": c["title"], "section": c["section"],
                          "type": c["type"], "last_reviewed": c["last_reviewed"], "stale": d["stale"],
+                         "authority": c.get("authority", "internal"), "source_url": c.get("source_url", ""),
                          "text": c["text"], "rrf": round(fused[cid], 5), **info.get(cid, {})})
         return {"query": query, "mode": self.mode, "insufficient": insufficient,
                 "best_vec_sim": round(best_sim, 3) if best_sim is not None else None,

@@ -198,8 +198,10 @@ with tabs[4]:
         seen.add(s_["chunk_id"])
         stale = " ⚠️ STALE" if s_.get("stale") else ""
         with st.expander(f"[{s_['doc_id']}] {s_['title']} — {s_['section']}{stale} · used for {s_['used_for']}"):
-            st.caption(f"last reviewed {s_.get('last_reviewed')} · rrf {s_.get('rrf')} · bm25 {s_.get('bm25')} · "
-                       f"vec_sim {s_.get('vec_sim')}")
+            st.caption(f"{s_.get('authority', 'internal')} · last reviewed {s_.get('last_reviewed')} · rrf {s_.get('rrf')} · "
+                       f"bm25 {s_.get('bm25')} · vec_sim {s_.get('vec_sim')}")
+            if s_.get("source_url"):
+                st.markdown(f"Source: {s_['source_url']}")
             st.markdown(get_retriever().by_id.get(s_["chunk_id"], {}).get("text", ""))
     if not seen:
         st.caption("No sources cited yet.")

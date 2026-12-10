@@ -84,3 +84,12 @@ def test_ablation_no_rag_escalates(monkeypatch):
         assert st["phase"] == "needs_human" and not st["actions"]
     finally:
         config.set_ablations(None)
+
+
+def test_public_postmortems_cited_with_url_as_context_only():
+    st = IncidentSession("db_pool_exhaustion").run(approve_all)
+    pub = [s for s in st["sources"] if s.get("authority") == "public"]
+    assert pub and all(s["source_url"].startswith("http") and s["used_for"] == "public_context" for s in pub)
+    assert any("Related public incidents" in m["content"] and pub[0]["source_url"] in m["content"]
+               for m in st["messages"] if m.get("agent") == "knowledge")
+    assert [a["key"] for a in st["actions"]] == ["pause_job:report-exporter"]  # public docs never drive the action

@@ -1,0 +1,15 @@
+---
+doc_id: pub-circleci-626889
+title: "Public postmortem: CircleCI (Uncategorized)"
+type: postmortem
+authority: public
+company: "CircleCI"
+category: "Uncategorized"
+source_url: https://circleci.com/blog/jan-4-2023-incident-report/
+services: []
+---
+# CircleCI — Uncategorized
+
+By January 4, 2023, our internal investigation had determined the scope of the intrusion by the unauthorized third party and the entry path of the attack. To date, we have learned that an unauthorized third party leveraged malware deployed to a CircleCI engineer’s laptop in order to steal a valid, 2FA-backed SSO session. This machine was compromised on December 16, 2022. The malware was not detected by our antivirus software. Our investigation indicates that the malware was able to execute session cookie theft, enabling them to impersonate the targeted employee in a remote location and then escalate access to a subset of our production systems.
+
+Source: https://circleci.com/blog/jan-4-2023-incident-report/

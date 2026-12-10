@@ -1,0 +1,15 @@
+---
+doc_id: pub-amazon-094e9c
+title: "Public postmortem: Amazon (Hardware/Power Failures)"
+type: postmortem
+authority: public
+company: "Amazon"
+category: "Hardware/Power Failures"
+source_url: https://aws.amazon.com/message/2329B7/
+services: []
+---
+# Amazon — Hardware/Power Failures
+
+An unknown event caused a transformer to fail. One of the PLCs that checks that generator power is in phase failed for an unknown reason, which prevented a set of backup generators from coming online. This affected EC2, EBS, and RDS in EU West.
+
+Source: https://aws.amazon.com/message/2329B7/

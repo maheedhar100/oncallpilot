@@ -1,0 +1,15 @@
+---
+doc_id: pub-atlassian-438661
+title: "Public postmortem: Atlassian (Uncategorized)"
+type: postmortem
+authority: public
+company: "Atlassian"
+category: "Uncategorized"
+source_url: https://www.atlassian.com/engineering/post-incident-review-april-2022-outage
+services: []
+---
+# Atlassian — Uncategorized
+
+On Tuesday, April 5th, 2022, starting at 7:38 UTC, 775 Atlassian customers lost access to their Atlassian products. The outage spanned up to 14 days for a subset of these customers, with the first set of customers being restored on April 8th and all customer sites progressively restored by April 18th.
+
+Source: https://www.atlassian.com/engineering/post-incident-review-april-2022-outage
