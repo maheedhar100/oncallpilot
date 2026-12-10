@@ -54,18 +54,26 @@ Toggle **Use vague report** to see Triage interrupt for missing information.
 python -m eval.run_eval --llm fake,env      # writes eval/results.md and eval/results_chart.png
 ```
 
-Seven scripted cases (happy path, vague input, tool failure, conflicting info, mid-run "no restarts", human rejects the first fix, red herring) against a
-single-LLM-call chatbot baseline with no tools or RAG. Latest real-model run (`groq:openai/gpt-oss-120b`):
+Ten scripted cases (happy path, vague input, tool failure, conflicting info, mid-run "no restarts", human rejects the first fix,
+red herring, older-deploy-is-culprit, legitimate flash-sale traffic, a different DB connection hog) run through three systems:
+the full agent system, a **fixed pipeline** (same tools and KB, hard-coded steps, no replanning) and a **single-call chatbot** (no tools/RAG).
+Latest real-model run (`groq:openai/gpt-oss-120b`):
 
-| System | RCA accuracy | Correct remediation | Avg steps | Avg replans | Avg HITL |
-|---|---|---|---|---|---|
-| OnCallPilot | 100% | 100% | 8.6 | 0.6 | 2.4 |
-| Chatbot baseline | 57% | 29% | 1 | 0 | 0 |
+| System | RCA accuracy | Correct remediation | Cases with a harmful action | Avg steps | Avg replans | Avg HITL |
+|---|---|---|---|---|---|---|
+| OnCallPilot | 100% | 100% | 0 | 9.1 | 0.7 | 2.3 |
+| Fixed pipeline | 80% | 50% | 3 | 7.8 | 0.0 | 1.0 |
+| Chatbot | 50% | 50% | 4 | 1.0 | 0.0 | 0.0 |
 
 ![chart](eval/results_chart.png)
 
-Caveats: the scenarios and KB were authored together with the agents, 7 cases is a smoke test, and the chatbot is judged by keywords.
-In `fake` mode the chatbot is a scripted strawman (0%), so only the real-model numbers are a meaningful comparison.
+Ablations (full agent minus one component, deterministic `fake` LLM) are in `eval/results.md`: removing RAG drops correct remediation to 0%
+(the agent escalates), removing replanning drops it to 50%, removing conflict resolution or parallel fan-out changed nothing on these cases
+(the newer postmortem happens to rank first in retrieval, and fan-out only saves latency).
+
+Caveats: the scenarios, KB and pipeline rules were authored together with the agents, so this is a smoke test, not evidence of real-world
+accuracy; the chatbot is judged by keywords; each number is one run. In `fake` mode the chatbot is a scripted strawman, so only the
+real-model numbers are a meaningful comparison.
 
 ## Layout
 

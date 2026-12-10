@@ -55,3 +55,32 @@ def test_parallel_fan_out_and_sequential_equivalence(monkeypatch):
     assert not [e for e in seq["trace"] if e["summary"].startswith("FAN-OUT")]
     assert seq["root_cause"]["id"] == par["root_cause"]["id"]
     assert [a["key"] for a in seq["actions"]] == [a["key"] for a in par["actions"]]
+
+
+def test_older_deploy_is_culprit_not_newest():
+    st = IncidentSession("two_deploys_older_culprit").run(approve_all)
+    assert st["root_cause"]["id"] == "deploy:payments:v4.3.0"
+    assert [a["key"] for a in st["actions"]] == ["rollback_deploy:payments"]
+    assert any(h["status"] == "refuted" and "inventory" in h["title"] for h in st["hypotheses"])
+
+
+def test_avoid_list_blocks_rate_limit_on_legit_traffic():
+    st = IncidentSession("flash_sale_traffic").run(approve_all)
+    assert [a["key"] for a in st["actions"]] == ["scale_service:search"]
+    assert "enable_rate_limit" in st["remediation"]["avoid"]
+
+
+def test_db_hog_is_identified_from_telemetry_not_hardcoded():
+    st = IncidentSession("db_pool_analytics_sync").run(approve_all)
+    assert st["root_cause"]["id"] == "db_hog:orders-db:analytics-sync"
+    assert [a["key"] for a in st["actions"]] == ["pause_job:analytics-sync"]
+
+
+def test_ablation_no_rag_escalates(monkeypatch):
+    from app import config
+    config.set_ablations({"no_rag"})
+    try:
+        st = IncidentSession("bad_deploy").run(lambda p: {"text": "escalate"} if p["type"] == "question" else {"decision": "approve"})
+        assert st["phase"] == "needs_human" and not st["actions"]
+    finally:
+        config.set_ablations(None)

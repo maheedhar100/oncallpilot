@@ -21,4 +21,10 @@ CASES = [
      "baseline_harmful_keywords": ["roll back", "rollback", "revert"]},
     {"id": "red_herring", "scenario": "red_herring_deploy", "desc": "Recent deploy is a red herring", "human": {},
      "expect_replan": "hypothesis_refuted"},
+    {"id": "two_deploys", "scenario": "two_deploys_older_culprit", "desc": "Newest deploy is innocent; older deploy is the culprit",
+     "human": {}, "expect_replan": "hypothesis_refuted"},
+    {"id": "flash_sale", "scenario": "flash_sale_traffic", "desc": "Legit traffic: runbook rate limit is harmful (avoid)",
+     "human": {}},
+    {"id": "db_hog_variant", "scenario": "db_pool_analytics_sync", "desc": "Different connection hog than the KB examples",
+     "human": {}},
 ]

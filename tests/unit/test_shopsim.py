@@ -10,6 +10,9 @@ FIXES = {
     "redis_cache_failure": [("failover_redis", "cart-redis", {}), ("restart_service", "cart-redis", {})],
     "red_herring_deploy": [("enable_rate_limit", "inventory", {"rps_per_client": 50}),
                            ("scale_service", "inventory", {"replicas": 12})],
+    "two_deploys_older_culprit": [("rollback_deploy", "payments", {"to_version": "v4.2.1"})],
+    "flash_sale_traffic": [("scale_service", "search", {"replicas": 12})],
+    "db_pool_analytics_sync": [("pause_job", "analytics-sync", {})],
 }
 WRONG = {
     "bad_deploy": ("restart_service", "checkout", {}),
@@ -17,6 +20,9 @@ WRONG = {
     "payment_gateway_outage": ("failover_gateway", "legacy-gw", {}),
     "redis_cache_failure": ("restart_service", "cart", {}),
     "red_herring_deploy": ("rollback_deploy", "inventory", {}),
+    "two_deploys_older_culprit": ("rollback_deploy", "inventory", {}),
+    "flash_sale_traffic": ("enable_rate_limit", "search", {"rps_per_client": 50}),
+    "db_pool_analytics_sync": ("restart_service", "checkout", {}),
 }
 
 
@@ -46,10 +52,13 @@ def test_wrong_or_harmful_fix_does_not_recover(scenario):
     action, target, params = WRONG[scenario]
     sim.act(action, target, params)
     assert sim.alerts(), "wrong fix must not clear alerts"
-    if scenario == "db_pool_exhaustion":  # restart makes it worse
+    if scenario in ("db_pool_exhaustion", "db_pool_analytics_sync"):  # restart makes it worse
         assert sim.worsened_at is not None
         assert len(sim.alerts()) > 2
         assert sim.metrics("checkout", "error_rate", window=1)["points"][-1]["v"] > 25
+    elif scenario == "flash_sale_traffic":  # rate limiting legit traffic degrades the site
+        assert sim.worsened_at is not None
+        assert sim.metrics("search", "error_rate", window=1)["points"][-1]["v"] > 15
     else:
         assert latest(sim, alert) == pytest.approx(before, rel=0.15)
 

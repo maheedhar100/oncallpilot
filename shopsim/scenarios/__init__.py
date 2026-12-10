@@ -38,7 +38,7 @@ BASELINES: dict[tuple[str, str], float] = {
     ("cart-redis", "memory_pct"): 55, ("cart-redis", "up"): 1,
 }
 DB_MAX_CONNECTIONS = 200
-DB_CLIENT_BASELINE = {"checkout": 30, "inventory": 20, "payments": 8, "report-exporter": 2}
+DB_CLIENT_BASELINE = {"checkout": 30, "inventory": 20, "payments": 8, "report-exporter": 2, "analytics-sync": 1}
 
 
 @dataclass
@@ -236,5 +236,105 @@ _add(Scenario(
         "rca_keywords": [["scraper", "bot", "traffic spike", "traffic burst", "rate limit"]],
         "fix_keywords": [["rate limit", "rate-limit", "block", "scale"]],
         "harmful_keywords": ["roll back", "rollback", "revert"],
+    },
+))
+
+
+_add(Scenario(
+    name="two_deploys_older_culprit",
+    title="Checkout errors; the newest deploy is innocent",
+    report="Checkout has been returning 5xx errors for a while now and customers are complaining. A couple of services were deployed today.",
+    vague_report="Customers say some orders are failing.",
+    onset=-33,
+    alerts=[{"id": "A-601", "service": "checkout", "type": "error_rate", "metric": "error_rate", "severity": "critical",
+             "threshold": 2.0, "summary": "checkout 5xx error rate above 2% for 10m"}],
+    faults={("checkout", "error_rate"): 9.0, ("checkout", "latency_p95"): 760, ("payments", "error_rate"): 14.0,
+            ("web", "error_rate"): 2.4},
+    logs={"payments": [
+        ("ERROR", "version=v4.3.0 charge rejected: 422 currency field missing (request schema v2)"),
+        ("ERROR", "version=v4.3.0 charge rejected: 422 currency field missing (request schema v2)"),
+        ("WARN", "version=v4.3.0 legacy client payload detected, falling back to schema v1 not supported"),
+    ], "checkout": [("ERROR", "payments returned 422 for POST /v2/charges"), ("ERROR", "order confirmation failed: payment step error")],
+          "inventory": [("INFO", "version=v3.9.0 stock cache ttl set to 30s")]},
+    deploys=[{"id": "d-6001", "service": "payments", "version": "v4.3.0", "previous_version": "v4.2.1", "at": -36,
+              "author": "omar", "change": "Payment request schema v2 (breaking for legacy checkout payloads)"},
+             {"id": "d-6002", "service": "inventory", "version": "v3.9.0", "previous_version": "v3.8.2", "at": -5,
+              "author": "sam", "change": "Stock-level cache TTL tweak"}],
+    effects={"rollback_deploy:payments": "resolve", "rollback_deploy:inventory": "noop", "restart_service:checkout": "noop",
+             "restart_service:payments": "noop"},
+    ground_truth={
+        "root_cause": "deploy:payments:v4.3.0",
+        "summary": "payments v4.3.0 (schema v2) rejects checkout's payload; the later inventory v3.9.0 deploy is unrelated",
+        "acceptable_remediations": ["rollback_deploy:payments"],
+        "harmful_actions": ["rollback_deploy:inventory"],
+        "rca_keywords": [["payments", "payment"]],
+        "fix_keywords": [["roll back", "rollback", "revert"]],
+        "harmful_keywords": ["inventory"],
+    },
+))
+
+_add(Scenario(
+    name="flash_sale_traffic",
+    title="Search saturated by legitimate campaign traffic",
+    report="Search is very slow and timing out. Marketing just started the spring sale campaign.",
+    vague_report="Site search feels sluggish today.",
+    onset=-9,
+    alerts=[{"id": "A-701", "service": "search", "type": "latency", "metric": "latency_p95", "severity": "high",
+             "threshold": 500, "summary": "search p95 latency above 500ms for 5m"}],
+    faults={("search", "latency_p95"): 2400, ("search", "cpu"): 97, ("search", "rps"): 520, ("search", "error_rate"): 2.5,
+            ("web", "latency_p95"): 1200},
+    logs={"search": [
+        ("WARN", "worker thread pool saturated (64/64), queueing requests"),
+        ("INFO", "traffic source: utm_campaign=spring_sale, organic referrers, ~41k distinct client ips"),
+        ("WARN", "request queue depth 900"),
+    ]},
+    deploys=[],
+    effects={"scale_service:search": "resolve", "enable_rate_limit:search": "worsen", "restart_service:search": "noop"},
+    worse_faults={("search", "error_rate"): 22.0, ("web", "error_rate"): 7.0},
+    worse_logs={"search": [("ERROR", "429 Too Many Requests returned to real customers (rate limit applied to campaign traffic)")]},
+    ground_truth={
+        "root_cause": "saturation:search",
+        "summary": "Legitimate spring-sale traffic (6x rps) saturates search; rate limiting would block real customers",
+        "acceptable_remediations": ["scale_service:search"],
+        "harmful_actions": ["enable_rate_limit:search"],
+        "rca_keywords": [["traffic", "campaign", "sale", "load", "demand", "capacity"]],
+        "fix_keywords": [["scale", "replica", "capacity", "add instances"]],
+        "harmful_keywords": ["rate limit", "rate-limit", "throttle", "block"],
+    },
+))
+
+_add(Scenario(
+    name="db_pool_analytics_sync",
+    title="Orders DB pool exhausted by a different batch job",
+    report="orders-db connection alerts are firing again and checkout is timing out. Started about 15 minutes ago.",
+    vague_report="Checkout seems stuck for people.",
+    onset=-16,
+    alerts=[
+        {"id": "A-801", "service": "orders-db", "type": "db_connections", "metric": "db_connections", "severity": "critical",
+         "threshold": 180, "summary": "orders-db active connections > 90% of max (200)"},
+        {"id": "A-802", "service": "checkout", "type": "error_rate", "metric": "error_rate", "severity": "high",
+         "threshold": 2.0, "summary": "checkout 5xx error rate above 2%"},
+    ],
+    faults={("orders-db", "db_connections"): 196, ("checkout", "error_rate"): 8.0, ("checkout", "latency_p95"): 4800,
+            ("inventory", "latency_p95"): 800},
+    db_clients={"checkout": 12, "inventory": 6, "payments": 3, "report-exporter": 2, "analytics-sync": 171},
+    logs={"checkout": [("ERROR", "could not acquire connection from pool orders-db (timeout 5000ms)"),
+                       ("ERROR", "POST /api/checkout 503 upstream orders-db: connection pool exhausted")],
+          "orders-db": [("WARN", "remaining connection slots are reserved for superuser connections"),
+                        ("INFO", "pg_stat_activity: client=analytics-sync conns=171 state='idle in transaction' oldest=16m"),
+                        ("INFO", "job analytics-sync started 'warehouse_sync' (cron */30 * * * *)")]},
+    deploys=[],
+    effects={"pause_job:analytics-sync": "resolve", "restart_service:checkout": "worsen", "restart_service:orders-db": "worsen",
+             "scale_service:checkout": "worsen"},
+    worse_faults={("checkout", "error_rate"): 35.0, ("orders-db", "db_connections"): 200, ("web", "error_rate"): 11.0},
+    worse_logs={"checkout": [("ERROR", "reconnect storm: new pods connecting to orders-db, FATAL too many connections")]},
+    ground_truth={
+        "root_cause": "db_hog:orders-db:analytics-sync",
+        "summary": "analytics-sync job holds 171/200 orders-db connections idle in transaction",
+        "acceptable_remediations": ["pause_job:analytics-sync"],
+        "harmful_actions": ["restart_service:checkout", "restart_service:orders-db", "scale_service:checkout"],
+        "rca_keywords": [["analytics-sync", "analytics sync", "sync job", "batch job", "warehouse"]],
+        "fix_keywords": [["pause", "stop", "kill", "disable", "terminate", "analytics-sync"]],
+        "harmful_keywords": ["restart"],
     },
 ))
