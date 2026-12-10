@@ -65,3 +65,30 @@ def test_read_only_tools_work_in_every_mode():
         autonomy.set_level(lv)
         assert registry.call("get_active_alerts")["ok"]
         assert registry.call("query_logs", {"service": "checkout"})["ok"]
+
+
+# ---- modify-action validation (shared by the dropdown UI, the free-text fallback and the backend)
+from app.hitl.approvals import parse_action_text, validate_action  # noqa: E402
+
+
+def test_validate_action_accepts_and_coerces():
+    assert validate_action("scale_service", "search", {"replicas": "8"}) == {"action": "scale_service", "target": "search", "params": {"replicas": 8}}
+    assert validate_action("set_feature_flag", "payments.provider", {"value": "zenpay"})["params"] == {"value": "zenpay"}
+    assert validate_action("set_feature_flag", "x", {"value": "FALSE"})["params"] == {"value": False}
+    assert validate_action("rollback_deploy", "checkout", {"to_version": "v2.13.4"})["params"] == {"to_version": "v2.13.4"}
+
+
+@pytest.mark.parametrize("args", [("rm_rf", "checkout", {}), ("restart_service", "../etc", {}), ("restart_service", "a b", {}),
+                                  ("scale_service", "search", {"replicas": 0}), ("scale_service", "search", {"replicas": "many"}),
+                                  ("scale_service", "search", {"replicas": 5000}), ("pause_job", "x", {"replicas": 2}),
+                                  ("rollback_deploy", "checkout", {"to_version": "; drop"}), ("set_feature_flag", "f", {"value": "a b!"})])
+def test_validate_action_rejects(args):
+    with pytest.raises(ValueError):
+        validate_action(*args)
+
+
+def test_free_text_fallback_is_validated():
+    assert parse_action_text("scale_service search replicas=8")["params"] == {"replicas": 8}
+    for bad in ("", "scale_service", "restart checkout", "drop table users", "scale_service search replicas=lots", "pause_job x; rm -rf"):
+        with pytest.raises(ValueError):
+            parse_action_text(bad)

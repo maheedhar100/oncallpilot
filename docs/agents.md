@@ -63,7 +63,7 @@ Interrupt payload → resume value (`app/hitl/approvals.py`):
 | Payload | Resume |
 |---|---|
 | `{type: question, agent, question}` | `{text}` |
-| `{type: approval, kind: action, action, target, params, rationale, citations, risk, hypothesis, constraints}` | `{decision: approve}`, `{decision: reject, note?}`, `{decision: modify, params}`, or `{decision: message, text}` (new instruction) |
+| `{type: approval, kind: action, action, target, params, rationale, citations, risk, hypothesis, constraints}` | `{decision: approve}`, `{decision: reject, note?}`, `{decision: modify, action?, target?, params?}` (validated by `validate_action`; invalid → treated as a rejection), or `{decision: message, text}` (new instruction) |
 | `{type: approval, kind: status_update, message}` | `{decision: approve}`, `{decision: modify, message}`, `{decision: reject}` |
 
 Autonomy level (`suggest_only` / `approve_each` / `auto_low_risk`, `app/hitl/autonomy.py`) decides whether Remediation asks, auto-approves a low-risk

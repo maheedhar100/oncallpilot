@@ -146,3 +146,31 @@ def test_autonomy_auto_low_risk_skips_approval_only_for_clear_cache(monkeypatch)
     assert keys[0] == "clear_cache:cart" and ("action", "clear_cache") not in asked  # ran with no human prompt
     assert any(a == "restart_service" or a == "failover_redis" for k, a in asked if k == "action")  # risky one asked
     assert st["resolved"] and any(e["type"] == "hitl" and "auto-approved by policy" in e["summary"] for e in st["trace"])
+
+
+def test_modify_can_change_action_target_and_params():
+    def resp(p):
+        if p.get("kind") == "action":
+            return {"decision": "modify", "action": "set_feature_flag", "target": "checkout.discount_engine_v2",
+                    "params": {"value": False}}
+        return approve_all(p)
+
+    st = IncidentSession("bad_deploy").run(resp)
+    assert [a["key"] for a in st["actions"]] == ["set_feature_flag:checkout.discount_engine_v2"] and st["resolved"]
+    assert any("MODIFIED action" in e["summary"] for e in st["trace"])
+
+
+def test_invalid_modification_is_not_executed():
+    n = {"a": 0}
+
+    def resp(p):
+        if p.get("kind") == "action":
+            n["a"] += 1
+            if n["a"] == 1:
+                return {"decision": "modify", "action": "rm_rf", "target": "everything"}
+        return approve_all(p)
+
+    st = IncidentSession("bad_deploy").run(resp)
+    assert not any(a["action"] == "rm_rf" for a in st["actions"])
+    assert any(r["reason"] == "approval_rejected" and "invalid modification" in r["detail"] for r in st["replans"])
+    assert st["resolved"]  # recovers with the next cited option

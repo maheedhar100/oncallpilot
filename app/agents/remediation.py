@@ -7,7 +7,7 @@ from langgraph.types import interrupt
 
 from app.graph.events import Tracer, msg
 from app.hitl import autonomy
-from app.hitl.approvals import CONSTRAINT_BLOCKS, normalize
+from app.hitl.approvals import CONSTRAINT_BLOCKS, normalize, parse_action_text, validate_action
 
 RISK = {"rollback_deploy": "medium", "restart_service": "medium", "scale_service": "low", "pause_job": "low",
         "set_feature_flag": "low", "clear_cache": "low", "failover_redis": "medium", "failover_gateway": "high", "enable_rate_limit": "low"}
@@ -29,17 +29,11 @@ def pick(rem: dict, constraints: list[str]) -> dict | None:
 
 
 def _parse_human_action(text: str) -> dict | None:
-    m = re.match(r"\s*(\w+)\s+([\w.\-]+)(.*)$", text or "")
-    if not m:
+    try:
+        v = parse_action_text(text)
+    except ValueError:
         return None
-    params = dict(re.findall(r"(\w+)=([\w.\-]+)", m.group(3)))
-    for k, v in params.items():
-        if v.lower() in ("true", "false"):
-            params[k] = v.lower() == "true"
-        elif v.isdigit():
-            params[k] = int(v)
-    return {"action": m.group(1), "target": m.group(2), "params": params, "rationale": "human-specified action",
-            "doc_id": None, "key": f"{m.group(1)}:{m.group(2)}"}
+    return {**v, "rationale": "human-specified action", "doc_id": None, "key": f"{v['action']}:{v['target']}"}
 
 
 def verify(tr: Tracer, alert: dict) -> tuple[str, str]:
@@ -125,8 +119,19 @@ def remediation_node(state: dict) -> dict:
                         key=cand["key"], note=decision.get("note", ""))
         params = dict(cand["params"])
         if decision["decision"] == "modify":
-            params.update(decision.get("params") or {})
-            tr.hitl(f"human MODIFIED params -> {params}")
+            try:
+                v = validate_action(decision.get("action") or cand["action"], decision.get("target") or cand["target"],
+                                    {**cand["params"], **(decision.get("params") or {})} if not decision.get("action") or
+                                    decision.get("action") == cand["action"] else (decision.get("params") or {}))
+            except ValueError as e:
+                tr.hitl(f"human modification REJECTED by validation: {e}")
+                return done("rejected", f"**Remediation** — modification not applied ({e}); treating as rejection of "
+                                        f"`{payload['summary']}`.", key=cand["key"], note=f"invalid modification: {e}")
+            changed = (v["action"], v["target"]) != (cand["action"], cand["target"])
+            tr.hitl(f"human MODIFIED action -> {v['action']} {v['target']} {v['params']}")
+            cand = {**cand, **v, "key": f"{v['action']}:{v['target']}", "rationale": "human-modified",
+                    "doc_id": None if changed else cand.get("doc_id")}
+            params = v["params"]
         approved = True
     approval = {"approved": approved, "approver": approver, "decision": decision["decision"]}
     res = tr.tool("execute_action", {"action": cand["action"], "target": cand["target"], "params": params}, approval=approval)

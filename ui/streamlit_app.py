@@ -127,13 +127,48 @@ with tabs[0]:
                     note = st.text_input("Reason (optional)", key="rej_note")
                     if st.button("Confirm reject"):
                         run_stream({"decision": "reject", "note": note})
-                with b[2].popover("✏️ Modify parameters", width="stretch"):
-                    ptxt = st.text_area("params (JSON)", value=json.dumps(pending.get("params") or {}), key="mod_params")
-                    if st.button("Approve with changes"):
+                with b[2].popover("✏️ Modify action", width="stretch"):
+                    from app.hitl.approvals import parse_action_text, validate_action
+                    from app.tools.actions import ACTIONS, INT_RANGE, PARAM_TYPES, known_targets
+                    acts = sorted(ACTIONS)
+                    sel_action = st.selectbox("Action", acts, index=acts.index(pending["action"]) if pending["action"] in acts else 0,
+                                              key=f"mod_action_{sess.incident_id}")
+                    targets = known_targets()
+                    if pending["target"] not in targets:
+                        targets = [pending["target"]] + targets
+                    sel_target = st.selectbox("Target", targets, index=targets.index(pending["target"]),
+                                              key=f"mod_target_{sess.incident_id}")
+                    same = sel_action == pending["action"]
+                    params_in: dict = {}
+                    for pname in ACTIONS[sel_action]["params"]:
+                        default = (pending.get("params") or {}).get(pname) if same else None
+                        key = f"mod_p_{sess.incident_id}_{sel_action}_{pname}"
+                        if PARAM_TYPES.get(pname) == "int":
+                            lo, hi = INT_RANGE[pname]
+                            params_in[pname] = st.number_input(pname, min_value=lo, max_value=hi,
+                                                               value=int(default) if default else lo, step=1, key=key)
+                        elif PARAM_TYPES.get(pname) == "flag":
+                            txt = st.text_input(f"{pname} (true / false / word)", value="" if default is None else str(default).lower(), key=key)
+                            if txt.strip():
+                                params_in[pname] = txt.strip()
+                        else:
+                            txt = st.text_input(pname, value="" if default is None else str(default), key=key)
+                            if txt.strip():
+                                params_in[pname] = txt.strip()
+                    if st.button("Approve with changes", key="mod_go"):
                         try:
-                            run_stream({"decision": "modify", "params": json.loads(ptxt or "{}")})
-                        except json.JSONDecodeError:
-                            st.error("Invalid JSON")
+                            v = validate_action(sel_action, sel_target, params_in)
+                            run_stream({"decision": "modify", **v})
+                        except ValueError as err:
+                            st.error(str(err))
+                    st.caption("Fallback: type it")
+                    free = st.text_input("action target key=value …", key=f"mod_free_{sess.incident_id}",
+                                         placeholder="scale_service search replicas=8")
+                    if st.button("Approve typed action", key="mod_free_go") and free:
+                        try:
+                            run_stream({"decision": "modify", **parse_action_text(free)})
+                        except ValueError as err:
+                            st.error(str(err))
                 st.caption("Or type an instruction in the chat box (e.g. “no restarts — we're at peak”) to change requirements.")
             else:  # status update approval
                 st.markdown("**✍️ Approval required — status update to #incidents**")

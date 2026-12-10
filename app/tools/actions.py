@@ -17,6 +17,21 @@ ACTIONS: dict[str, dict] = {
 }
 
 
+PARAM_TYPES = {"to_version": "version", "replicas": "int", "rps_per_client": "int", "value": "flag"}
+INT_RANGE = {"replicas": (1, 100), "rps_per_client": (1, 100000)}
+EXTRA_TARGETS = ["report-exporter", "analytics-sync", "checkout.discount_engine_v2", "payments.provider", "legacy-gw"]
+
+
+def known_targets() -> list[str]:
+    """Services/datastores from the topology plus known jobs and flags: what the UI offers in the dropdown."""
+    try:
+        topo = get_sim().topology()
+        names = set(topo["dependencies"]) | {d for ds in topo["dependencies"].values() for d in ds}
+    except Exception:
+        names = set()
+    return sorted(names | set(EXTRA_TARGETS))
+
+
 @register("execute_action", "Execute a remediation action against production (requires approval).",
           timeout_s=6, retries=0, approval_required=True)
 def execute_action(action: str, target: str, params: dict | None = None) -> dict:
