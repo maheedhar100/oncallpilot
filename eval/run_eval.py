@@ -181,6 +181,13 @@ def write_md(results: dict, ablations: dict, path: Path):
     for mode, res in results.items():
         label = ("`fake`: deterministic scripted LLM path; the chatbot is a scripted generic answer (NOT a real LLM)"
                  if mode == "fake" else f"`{mode}` (real LLM for agent narration/extraction and for the chatbot)")
+        rows_all = res["rows"]
+        n_calls = sum(r.get("llm_calls", 0) for r in rows_all["oncallpilot"]) + len(rows_all["chatbot"])
+        n_err = sum(r.get("llm_errors", 0) for r in rows_all["oncallpilot"]) + sum(r.get("llm_errors", 0) for r in rows_all["chatbot"])
+        if mode != "fake":
+            L += [f"> {'⚠️ **INVALID RUN:** ' if n_err else '✅ '}{n_err} of {n_calls} LLM calls fell back to scripted output "
+                  f"(provider errors / rate limits)." + (" Chatbot numbers below are NOT a real-model result; re-run." if n_err else
+                                                            " All calls reached the real model."), ""]
         L += [f"## LLM mode: {label}", "", "| System | RCA accuracy | Correct remediation | Cases with harmful action | Avg steps | Avg replans | Avg HITL |",
               "|---|---|---|---|---|---|---|"]
         L += [row_md(name, res["summary"][k]) for k, name, _ in SYSTEMS]
@@ -246,6 +253,9 @@ def main():
             print(f"[{name}] {case['id']:<24} agent {r['rca_correct']!s:<5}/{r['remediation_correct']!s:<5} steps={r['steps']} "
                   f"replans={r['replans']} hitl={r['hitl']} {r['behaviour_checks']} | pipeline {p['rca_correct']!s:<5}/"
                   f"{p['remediation_correct']!s:<5} {p['outcome']} | chatbot {b['rca_correct']!s:<5}/{b['remediation_correct']}")
+        if name != "fake":
+            errs = sum(r.get("llm_errors", 0) for k in ("oncallpilot", "chatbot") for r in rows[k])
+            print(f"[{name}] LLM calls that fell back to scripted output: {errs}" + ("  <-- INVALID, re-run" if errs else ""))
         results[name] = {"rows": rows, "summary": {k: summarize(v) for k, v in rows.items()}}
     ablations = {}
     if not a.no_ablations:

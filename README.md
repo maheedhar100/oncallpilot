@@ -75,7 +75,7 @@ python -m eval.run_eval --llm fake,env      # writes eval/results.md and eval/re
 Ten scripted cases (happy path, vague input, tool failure, conflicting info, mid-run "no restarts", human rejects the first fix,
 red herring, older-deploy-is-culprit, legitimate flash-sale traffic, a different DB connection hog) run through three systems:
 the full agent system, a **fixed pipeline** (same tools and KB, hard-coded steps, no replanning) and a **single-call chatbot** (no tools/RAG).
-Latest real-model run (`groq:openai/gpt-oss-120b`):
+Latest valid real-model run (`groq:openai/gpt-oss-120b`, made before the Critic was added, which adds ~1 step per case):
 
 | System | RCA accuracy | Correct remediation | Cases with a harmful action | Avg steps | Avg replans | Avg HITL |
 |---|---|---|---|---|---|---|
