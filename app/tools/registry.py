@@ -74,8 +74,13 @@ def active_faults() -> dict[str, str]:
     return dict(_RUNTIME_FAULTS) if _RUNTIME_FAULTS is not None else parse_faults(config.fault_inject_env())
 
 
+_LOADED = False
+
+
 def _ensure_loaded():
-    if not _REGISTRY:
+    global _LOADED
+    if not _LOADED:
+        _LOADED = True
         from app.tools import actions, analysis, comms, knowledge, postmortem, telemetry  # noqa: F401
 
 

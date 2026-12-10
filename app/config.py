@@ -16,8 +16,11 @@ COMMS_LOG = DATA_DIR / "comms_log.jsonl"
 POSTMORTEM_DIR = DATA_DIR / "postmortems"
 
 
+DEFAULT_LLM_MODEL = "groq:openai/gpt-oss-120b"  # the only place the default model name lives (besides .env.example)
+
+
 def llm_model() -> str:
-    return os.getenv("LLM_MODEL", "groq:llama-3.3-70b-versatile").strip() or "fake"
+    return os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL).strip() or DEFAULT_LLM_MODEL
 
 
 def shopsim_url() -> str | None:
