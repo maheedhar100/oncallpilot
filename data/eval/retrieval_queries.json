@@ -1,0 +1,22 @@
+[
+  {"q": "checkout is returning 500 errors right after a release, how do we mitigate", "gold": ["rb-checkout-errors"]},
+  {"q": "how do I roll back a bad deployment safely", "gold": ["rb-rollback-procedure"]},
+  {"q": "applications cannot get a connection to the orders database because it is maxed out", "gold": ["rb-db-connection-pool", "pm-2025-03-db-pool-restart"]},
+  {"q": "why must we not bounce the pods when the database is out of connections", "gold": ["pm-2025-03-db-pool-restart", "rb-db-connection-pool"]},
+  {"q": "payment provider keeps returning 503, what should responders do", "gold": ["rb-payments-gateway", "pm-2025-08-payflow-outage"]},
+  {"q": "is the legacy payment gateway still usable for failover", "gold": ["pm-2025-08-payflow-outage"]},
+  {"q": "switch card payments over to the backup provider", "gold": ["pm-2025-08-payflow-outage"]},
+  {"q": "shopping cart sessions are failing and the key-value store refuses connections", "gold": ["rb-redis-cache"]},
+  {"q": "automatic master election did not happen after the memory killer took out the cache primary", "gold": ["pm-2024-11-redis-oom"]},
+  {"q": "cart latency jumped and requests now fall back to the relational database", "gold": ["rb-redis-cache", "pm-2024-11-redis-oom"]},
+  {"q": "product lookups are slow because one client is hammering the API", "gold": ["rb-traffic-spike", "pm-2025-05-scraper-bot"]},
+  {"q": "slowness started before the deploy so rolling back changed nothing", "gold": ["pm-2025-05-scraper-bot", "rb-rollback-procedure"]},
+  {"q": "campaign traffic overloaded search and throttling blocked paying customers", "gold": ["pm-2026-01-flash-sale-search"]},
+  {"q": "what counts as a SEV2 and how often must we post updates", "gold": ["rb-incident-comms"]},
+  {"q": "target p95 latency for the payments service", "gold": ["slo-shop"]},
+  {"q": "which downstream services does checkout depend on", "gold": ["arch-overview"]},
+  {"q": "max connections setting of the orders database and how the redis cluster is managed", "gold": ["arch-overview"]},
+  {"q": "when do feature releases need SRE sign-off because of the error budget", "gold": ["slo-shop"]},
+  {"q": "how long do we have to write a blameless review after a major incident", "gold": ["rb-incident-comms"]},
+  {"q": "nightly export job leaves sessions idle in transaction and hogs the pool", "gold": ["rb-db-connection-pool", "pm-2025-03-db-pool-restart"]}
+]

@@ -92,6 +92,12 @@ Caveats: the scenarios, KB and pipeline rules were authored together with the ag
 accuracy; the chatbot is judged by keywords; each number is one run. In `fake` mode the chatbot is a scripted strawman, so only the
 real-model numbers are a meaningful comparison.
 
+### Retrieval
+
+`python -m eval.retrieval_eval` compares dense-only, BM25-only and RRF-hybrid retrieval on 20 labelled queries (recall@5 and MRR; no
+reranker, no torch): see [eval/retrieval_results.md](eval/retrieval_results.md). All three are near the ceiling on this small set;
+treat differences of a query or two as noise.
+
 ## Layout
 
 `shopsim/` simulator · `app/tools/` registry + tools · `app/rag/` index/retriever · `kb/` documents ·

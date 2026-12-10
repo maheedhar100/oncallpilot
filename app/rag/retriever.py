@@ -90,6 +90,41 @@ class Retriever:
                 "best_bm25": round(best_bm25, 3), "hits": [] if insufficient else hits,
                 "message": "insufficient guidance in the knowledge base" if insufficient else None}
 
+    def rank_docs(self, query: str, mode: str = "hybrid", depth: int = 20, pool: int = 60) -> list[str]:
+        """Ranked unique doc_ids for evaluation: mode = 'bm25' | 'dense' | 'hybrid' (RRF + public down-weighting).
+        No threshold gating (that is a separate behaviour, tested elsewhere)."""
+        bm_ids: list[str] = []
+        if mode in ("bm25", "hybrid"):
+            scores = self.bm25.get_scores(tokenize(query))
+            order = sorted(range(len(self.chunks)), key=lambda i: -scores[i])[:pool]
+            bm_ids = [self.chunks[i]["id"] for i in order if scores[i] > 0]
+        vec_ids: list[str] = []
+        if mode in ("dense", "hybrid"):
+            if self.col is None:
+                raise RuntimeError("vector index unavailable")
+            vec_ids = self.col.query(query_texts=[query], n_results=min(pool, len(self.chunks)))["ids"][0]
+        if mode == "bm25":
+            ranked = bm_ids
+        elif mode == "dense":
+            ranked = vec_ids
+        else:
+            fused: dict[str, float] = {}
+            for ids in (bm_ids, vec_ids):
+                for r, cid in enumerate(ids):
+                    fused[cid] = fused.get(cid, 0) + 1 / (RRF_K + r + 1)
+            for cid in fused:
+                if self.by_id[cid].get("authority") == "public":
+                    fused[cid] *= PUBLIC_WEIGHT
+            ranked = sorted(fused, key=lambda c: -fused[c])
+        docs: list[str] = []
+        for cid in ranked:
+            d = self.by_id[cid]["doc_id"]
+            if d not in docs:
+                docs.append(d)
+            if len(docs) >= depth:
+                break
+        return docs
+
     def doc(self, doc_id: str) -> dict | None:
         return self.docs.get(doc_id)
 
