@@ -79,7 +79,7 @@ Latest real-model run (`groq:openai/gpt-oss-120b`):
 | System | RCA accuracy | Correct remediation | Cases with a harmful action | Avg steps | Avg replans | Avg HITL |
 |---|---|---|---|---|---|---|
 | OnCallPilot | 100% | 100% | 0 | 9.1 | 0.7 | 2.3 |
-| Fixed pipeline | 80% | 50% | 3 | 7.8 | 0.0 | 1.0 |
+| Fixed pipeline | 80% | 60% | 2 | 7.8 | 0.0 | 1.0 |
 | Chatbot | 50% | 50% | 4 | 1.0 | 0.0 | 0.0 |
 
 ![chart](eval/results_chart.png)

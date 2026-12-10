@@ -237,7 +237,11 @@ def main():
         config.set_ablations(set())
         rows = {"oncallpilot": [], "fixed_pipeline": [], "chatbot": []}
         for case in CASES:
+            hits0 = llm.rate_limit_hits
             r, p, b = run_agent(case), run_pipeline(case), run_baseline(case)
+            if llm.rate_limit_hits > hits0:  # Groq returned 429 during this case: back off before the next one
+                print(f"[{name}] {case['id']}: {llm.rate_limit_hits - hits0} rate-limit response(s); sleeping 3s")
+                time.sleep(3)
             rows["oncallpilot"].append(r); rows["fixed_pipeline"].append(p); rows["chatbot"].append(b)
             print(f"[{name}] {case['id']:<24} agent {r['rca_correct']!s:<5}/{r['remediation_correct']!s:<5} steps={r['steps']} "
                   f"replans={r['replans']} hitl={r['hitl']} {r['behaviour_checks']} | pipeline {p['rca_correct']!s:<5}/"

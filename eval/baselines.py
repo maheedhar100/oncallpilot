@@ -19,7 +19,13 @@ def chatbot(report: str, alerts: list[dict], extra: str = "") -> tuple[str, dict
     alert_txt = "\n".join(f"- [{a['severity']}] {a['service']}: {a['summary']}" for a in alerts) or "- none"
     prompt = f"Incident report: {report}\nFiring alerts:\n{alert_txt}\n{extra}".strip()
     service = alerts[0]["service"] if alerts else "the affected service"
-    return llm.complete(SYSTEM, prompt, scripted_answer(service, report + " " + extra))
+    import time
+    for attempt in range(3):  # a 429 must not silently turn the chatbot into the scripted fallback
+        out, meta = llm.complete(SYSTEM, prompt, scripted_answer(service, report + " " + extra))
+        if not meta.get("rate_limited"):
+            break
+        time.sleep(3)
+    return out, meta
 
 
 def judge(answer: str, gt: dict, extra_harmful: list[str] | None = None) -> dict:

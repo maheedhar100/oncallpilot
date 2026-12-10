@@ -15,6 +15,12 @@ _MODEL = None
 _MODEL_NAME: str | None = None
 _OVERRIDE: str | None = None
 _LOCK = threading.Lock()
+rate_limit_hits = 0  # incremented whenever the provider answers 429 / rate limit (the eval harness paces itself on this)
+
+
+def is_rate_limited(err: str) -> bool:
+    e = err.lower()
+    return "429" in e or "rate limit" in e or "rate_limit" in e or "too many requests" in e
 
 
 def set_model(name: str | None) -> None:
@@ -53,7 +59,11 @@ def complete(system: str, prompt: str, fallback: str) -> tuple[str, dict]:
         text = out.content if isinstance(out.content, str) else str(out.content)
         return text.strip() or fallback, {"llm": model_name()}
     except Exception as e:
-        return fallback, {"llm": "error", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+        global rate_limit_hits
+        err = f"{type(e).__name__}: {str(e)[:200]}"
+        if is_rate_limited(err):
+            rate_limit_hits += 1
+        return fallback, {"llm": "error", "error": err, "rate_limited": is_rate_limited(err)}
 
 
 def complete_json(system: str, prompt: str, fallback: dict) -> tuple[dict, dict]:
