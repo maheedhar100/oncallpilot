@@ -20,6 +20,7 @@ PRIORS = {
     "cache_errors": {"deploy": .45, "dependency": .35, "saturation": .20, "db_hog": .20},
 }
 MAX_HYPOTHESES = 5
+MAX_REMEDIATION_ATTEMPTS = 6
 
 
 def root_cause_id(h: dict) -> str:
@@ -88,6 +89,7 @@ def commander_node(state: dict) -> dict:
     phase = state.get("phase", "investigating")
     tr = Tracer("commander")
     messages: list[dict] = []
+    halted = False
 
     def add(agent, kind, args=None, deps=None, priority=5, label=""):
         nonlocal seq
@@ -95,6 +97,12 @@ def commander_node(state: dict) -> dict:
         return t
 
     def replan(reason: str, detail: str):
+        nonlocal halted
+        if "no_replan" in config.ablations():  # ablation: no recovery; the first surprise ends automation
+            halted = True
+            tr.decision(f"NO-REPLAN ablation: halting on {reason}: {detail}")
+            messages.append(msg("commander", f"⛔ {reason}: {detail}. Replanning disabled; escalating to a human."))
+            return
         replans.append({"n": len(replans) + 1, "reason": reason, "detail": detail, "plan_version": len(replans) + 2})
         tr.replan(reason, detail)
         messages.append(msg("commander", f"🔁 **Replan v{len(replans) + 1}** — `{reason}`: {detail}"))
@@ -120,6 +128,11 @@ def commander_node(state: dict) -> dict:
         return queued or testing > 0
 
     def schedule_remediate():
+        nonlocal phase
+        if sum(1 for t in tasks if t["kind"] == "remediate") >= MAX_REMEDIATION_ATTEMPTS:
+            replan("verification_failed", f"{MAX_REMEDIATION_ATTEMPTS} remediation attempts used; escalating to a human")
+            phase = "needs_human"
+            return
         add("remediation", "remediate", {"hypothesis_id": rem.get("hypothesis_id")}, priority=2,
             label=f"remediate {rem.get('hypothesis_id')}")
 
@@ -294,6 +307,8 @@ def commander_node(state: dict) -> dict:
     for t in tasks:
         if t["status"] == "running":
             t["status"] = "pending"
+    if halted:
+        phase = "needs_human"
     batch = S.next_batch(tasks, max_par) if phase != "needs_human" else []
     nxt = batch[0] if batch else None
     for t in batch:

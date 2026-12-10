@@ -80,6 +80,10 @@ def remediation_node(state: dict) -> dict:
         hitl += 1
         text = ans.get("text", "") if isinstance(ans, dict) else str(ans)
         cand = _parse_human_action(text) if text.strip().lower() != "escalate" else None
+        from app.tools.actions import ACTIONS
+        if cand and cand["action"] not in ACTIONS:
+            tr.hitl(f"human-specified action {cand['action']!r} is not a known action; escalating")
+            cand = None
         if not cand:
             return done("escalated", "**Remediation** — escalated to a human; no action executed.")
         approved = True  # the human typed the action themselves

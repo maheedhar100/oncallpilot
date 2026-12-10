@@ -31,9 +31,25 @@ def fault_inject_env() -> str:
     return os.getenv("FAULT_INJECT", "")
 
 
+_ABLATE: set[str] | None = None
+KNOWN_ABLATIONS = {"no_rag", "no_replan", "no_conflict", "no_parallel"}
+
+
+def set_ablations(names) -> None:
+    """Runtime override for eval/UI (None -> read ABLATE env)."""
+    global _ABLATE
+    _ABLATE = None if names is None else set(names)
+
+
+def ablations() -> set[str]:
+    if _ABLATE is not None:
+        return set(_ABLATE)
+    return {x.strip() for x in os.getenv("ABLATE", "").split(",") if x.strip()}
+
+
 def max_parallel() -> int:
     """Max read-only tasks the Commander fans out per step via LangGraph Send (1 = sequential)."""
-    return max(1, int(os.getenv("MAX_PARALLEL", "3")))
+    return 1 if "no_parallel" in ablations() else max(1, int(os.getenv("MAX_PARALLEL", "3")))
 
 
 RAG_MIN_SIMILARITY = float(os.getenv("RAG_MIN_SIMILARITY", "0.30"))

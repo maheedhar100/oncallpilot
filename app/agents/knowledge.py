@@ -1,7 +1,7 @@
 """Knowledge: retrieves runbooks/postmortems, extracts cited remediation candidates, flags source conflicts."""
 from __future__ import annotations
 
-from app import llm
+from app import config, llm
 from app.agents import prompts
 from app.graph.events import Tracer, msg
 
@@ -91,7 +91,7 @@ def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
                     "doc_id": did, "last_reviewed": d.get("last_reviewed"), "stale": d["stale"]})
     # conflict detection: two docs proposing disjoint action sets for the same hypothesis
     conflicts = []
-    docs_with = list(per_doc)
+    docs_with = list(per_doc) if "no_conflict" not in config.ablations() else []
     superseded_docs: set[str] = set()
     for i in range(len(docs_with)):
         for j in range(i + 1, len(docs_with)):
@@ -115,6 +115,8 @@ def remediation_lookup(state: dict, task: dict, tr: Tracer) -> dict:
             tr.decision(f"SOURCE CONFLICT: {conflicts[-1]['detail']} -> prefer [{newer}]")
     # order: non-superseded first, newest doc first, preserve within-doc order; dedupe by action:target
     ordered_docs = sorted(per_doc, key=lambda d: (d in superseded_docs, ret.doc(d).get("age_days") or 0))
+    if "no_conflict" in config.ablations():  # naive: trust whatever ranked first in retrieval
+        ordered_docs = [d for d in doc_order if d in per_doc]
     cands, seen = [], set()
     for did in ordered_docs:
         for c in per_doc[did]:
